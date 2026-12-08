@@ -502,26 +502,150 @@ function renderCalWidget(){
 }
 
 // ── GOALS WIDGET ──────────────────────────────────────────────────────────────
-function setupGoalModal(){
-  document.getElementById('gm-save')?.addEventListener('click',()=>{
-    const text=document.getElementById('gm-text').value.trim();if(!text)return;
-    const deadline=document.getElementById('gm-deadline').value||null;
-    const goal={id:S.editingGoalId||crypto.randomUUID(),text,done:false,deadline,subtasks:S.goals.find(g=>g.id===S.editingGoalId)?.subtasks||[]};
-    saveGoal(goal);S.editingGoalId=null;renderGoalsWidget();
-    document.getElementById('goal-modal').classList.remove('open');
+// Goal = { id, text, done, deadline: 'YYYY-MM-DD' | null, subtasks: [{id,text,done}] }
+let _gmOriginal=null;      // goal being edited (null = new goal)
+let _gmSteps=[];           // working copy of the steps shown in the modal
+let _goalsShowDone=false;  // "Completed" section open/closed
+try{_goalsShowDone=localStorage.getItem('progrex_goals_show_done')==='1';}catch(e){}
+
+function isValidDateKey(v){
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(v||''))return false;
+  const[y,m,d]=v.split('-').map(Number);const dt=new Date(y,m-1,d);
+  return dt.getFullYear()===y&&dt.getMonth()===m-1&&dt.getDate()===d;
+}
+// Whole days from today to the deadline (negative = overdue)
+function daysUntil(dateStr){
+  const[y,m,d]=dateStr.split('-').map(Number);
+  const due=new Date(y,m-1,d);const t=new Date();t.setHours(0,0,0,0);
+  return Math.round((due-t)/86400000);
+}
+function goalCountdown(g){
+  if(g.done)return{label:'Completed',cls:'done'};
+  if(!g.deadline||!isValidDateKey(g.deadline))return null;
+  const n=daysUntil(g.deadline);
+  if(n>1)return{label:`${n} days left`,cls:n<=3?'soon':'ok'};
+  if(n===1)return{label:'1 day left',cls:'soon'};
+  if(n===0)return{label:'Due today',cls:'today'};
+  return{label:`Overdue by ${-n} day${n===-1?'':'s'}`,cls:'over'};
+}
+function goalProgress(g){
+  const st=g.subtasks||[];const done=st.filter(s=>s.done).length;
+  return{done,total:st.length,pct:st.length?Math.round(done/st.length*100):0};
+}
+function fmtDeadline(v){
+  if(!isValidDateKey(v))return '';
+  const[y,m,d]=v.split('-').map(Number);
+  return `${MONTHS[m-1].slice(0,3)} ${d}${y!==new Date().getFullYear()?', '+y:''}`;
+}
+
+function setGoalModalError(msg){const el=document.getElementById('gm-error');if(el)el.textContent=msg||'';}
+function updateDeadlineHint(){
+  const v=document.getElementById('gm-deadline')?.value,hint=document.getElementById('gm-deadline-hint');if(!hint)return;
+  if(!v||!isValidDateKey(v)){hint.textContent='';return;}
+  const c=goalCountdown({done:false,deadline:v});hint.textContent=c?c.label:'';hint.className='gm-hint '+(c?c.cls:'');
+}
+function renderGoalModalSteps(){
+  const list=document.getElementById('gm-st-list');if(!list)return;
+  list.innerHTML=_gmSteps.length?_gmSteps.map(s=>`<div class="gm-st-row" data-stid="${esc(s.id)}">
+      <input type="checkbox" class="gm-st-chk" aria-label="Step done"${s.done?' checked':''}/>
+      <input class="inp gm-st-inp" type="text" value="${esc(s.text)}" aria-label="Step"/>
+      <button type="button" class="gm-st-del" title="Remove step" aria-label="Remove step">&#10005;</button>
+    </div>`).join(''):'<div class="gm-st-empty">No steps yet. Steps show progress toward the goal.</div>';
+  list.querySelectorAll('.gm-st-row').forEach(row=>{
+    const s=_gmSteps.find(x=>x.id===row.dataset.stid);if(!s)return;
+    row.querySelector('.gm-st-inp').oninput=e=>{s.text=e.target.value;};
+    row.querySelector('.gm-st-chk').onchange=e=>{s.done=e.target.checked;};
+    row.querySelector('.gm-st-del').onclick=()=>{_gmSteps=_gmSteps.filter(x=>x.id!==s.id);renderGoalModalSteps();};
   });
-  document.getElementById('gm-cancel')?.addEventListener('click',()=>{S.editingGoalId=null;document.getElementById('goal-modal').classList.remove('open');});
-  document.getElementById('goal-modal')?.addEventListener('click',e=>{if(e.target===document.getElementById('goal-modal'))document.getElementById('gm-cancel').click();});
+}
+function addGoalModalStep(){
+  const inp=document.getElementById('gm-st-new');const text=(inp?.value||'').trim();if(!text)return;
+  _gmSteps.push({id:crypto.randomUUID(),text,done:false});inp.value='';renderGoalModalSteps();inp.focus();
+}
+function closeGoalModal(){S.editingGoalId=null;_gmOriginal=null;_gmSteps=[];setGoalModalError('');document.getElementById('goal-modal')?.classList.remove('open');}
+
+function saveGoalFromModal(){
+  const text=document.getElementById('gm-text').value.trim();
+  if(!text){setGoalModalError('Give the goal a name.');document.getElementById('gm-text').focus();return;}
+  const deadline=document.getElementById('gm-deadline').value||null;
+  if(deadline&&!isValidDateKey(deadline)){setGoalModalError('That date is not valid. Pick a date from the calendar.');return;}
+  const deadlineChanged=!_gmOriginal||(_gmOriginal.deadline||null)!==deadline;
+  if(deadline&&deadlineChanged&&daysUntil(deadline)<0){setGoalModalError('The time limit is in the past. Pick today or a later date.');return;}
+  const orig=_gmOriginal;
+  const done=orig?!!document.getElementById('gm-done').checked:false;
+  // Keep everything the goal already had; only change what the modal edits.
+  const goal={...(orig||{}),id:orig?orig.id:crypto.randomUUID(),text,deadline,done,subtasks:orig?(S.goals.find(g=>g.id===orig.id)?.subtasks||[]):[]};
+  saveGoal(goal);
+  // Steps: remove deleted, save new or changed (goal row is saved first so new steps can reference it)
+  const before=new Map((goal.subtasks||[]).map(s=>[s.id,s]));
+  const steps=_gmSteps.map(s=>({...s,text:s.text.trim()})).filter(s=>s.text);
+  const keep=new Set(steps.map(s=>s.id));
+  before.forEach((s,id)=>{if(!keep.has(id))removeSubtask(goal.id,id);});
+  steps.forEach(s=>{const b=before.get(s.id);if(!b||b.text!==s.text||!!b.done!==!!s.done)saveSubtask(goal.id,{id:s.id,text:s.text,done:!!s.done});});
+  closeGoalModal();renderGoalsWidget();
+}
+
+let _goalModalBound=false;
+function setupGoalModal(){
+  if(_goalModalBound)return;_goalModalBound=true;
+  document.getElementById('gm-save')?.addEventListener('click',saveGoalFromModal);
+  document.getElementById('gm-cancel')?.addEventListener('click',closeGoalModal);
+  document.getElementById('goal-modal')?.addEventListener('click',e=>{if(e.target===document.getElementById('goal-modal'))closeGoalModal();});
+  document.getElementById('gm-text')?.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();saveGoalFromModal();}});
+  document.getElementById('gm-deadline')?.addEventListener('input',()=>{setGoalModalError('');updateDeadlineHint();});
+  document.getElementById('gm-st-add-btn')?.addEventListener('click',addGoalModalStep);
+  document.getElementById('gm-st-new')?.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();addGoalModalStep();}});
+  document.getElementById('goal-modal')?.addEventListener('keydown',e=>{if(e.key==='Escape')closeGoalModal();});
 }
 
 function openGoalModal(g){
+  setupGoalModal();
   const modal=document.getElementById('goal-modal');
   document.getElementById('goal-modal-title').textContent=g?'Edit Goal':'Add Goal';
   document.getElementById('gm-text').value=g?g.text:'';
   document.getElementById('gm-deadline').value=g?.deadline||'';
-  S.editingGoalId=g?g.id:null;
+  if(!g)document.getElementById('gm-deadline').min=todayKey;else document.getElementById('gm-deadline').removeAttribute('min');
+  const doneRow=document.getElementById('gm-done-row');if(doneRow)doneRow.style.display=g?'flex':'none';
+  const doneChk=document.getElementById('gm-done');if(doneChk)doneChk.checked=!!g?.done;
+  S.editingGoalId=g?g.id:null;_gmOriginal=g?{...g}:null;
+  _gmSteps=(g?.subtasks||[]).map(s=>({...s}));
+  document.getElementById('gm-st-new').value='';
+  setGoalModalError('');updateDeadlineHint();renderGoalModalSteps();
   modal.classList.add('open');
   setTimeout(()=>document.getElementById('gm-text').focus(),50);
+}
+
+function goalItemHTML(g){
+  const cd=goalCountdown(g),pr=goalProgress(g),expired=goalExpired(g);
+  return `<div class="goal-item${g.done?' done':''}${expired?' expired':''}" data-gid="${g.id}">
+      <button type="button" class="goal-check" data-gcheck="${g.id}" role="checkbox" aria-checked="${g.done?'true':'false'}" title="${g.done?'Mark not done':'Mark complete'}">${g.done?'<svg width="10" height="10" viewBox="0 0 12 12"><polyline points="1,6 4,10 11,2" fill="none" stroke="var(--success)" stroke-width="2" stroke-linecap="round"/></svg>':''}</button>
+      <div class="goal-body">
+        <div class="goal-txt">${esc(g.text)}</div>
+        <div class="goal-meta">
+          ${cd?`<span class="goal-chip ${cd.cls}"${g.deadline?` title="Time limit: ${esc(fmtDeadline(g.deadline))}"`:''}>${expired?'&#9888; ':''}${cd.label}</span>`:''}
+          ${g.deadline&&!g.done?`<span class="goal-due">${esc(fmtDeadline(g.deadline))}</span>`:''}
+          ${pr.total?`<span class="goal-prog-lbl">${pr.done}/${pr.total} steps</span>`:''}
+        </div>
+        ${pr.total?`<div class="goal-prog" aria-label="${pr.pct}% of steps done"><div class="goal-prog-fill${pr.pct===100?' full':''}" style="width:${pr.pct}%"></div></div>`:''}
+      </div>
+      <div class="goal-acts">
+        <button type="button" class="goal-act-btn edit-goal-btn" data-gid="${g.id}" title="Edit goal">&#9998;</button>
+        <button type="button" class="goal-act-btn del del-goal-btn" data-gid="${g.id}" title="Delete goal">&#10005;</button>
+      </div>
+    </div>`;
+}
+function goalStepsHTML(g){
+  return `<div class="subtask-list">
+      ${(g.subtasks||[]).map(st=>`<div class="subtask-item${st.done?' st-done':''}" data-stid="${st.id}" data-pgid="${g.id}">
+        <div class="subtask-check">${st.done?'<svg width="8" height="8" viewBox="0 0 12 12"><polyline points="1,6 4,10 11,2" fill="none" stroke="var(--success)" stroke-width="2.5" stroke-linecap="round"/></svg>':''}</div>
+        <span>${esc(st.text)}</span>
+        <button type="button" class="subtask-del" data-stdel="${st.id}" data-pgid="${g.id}" title="Remove step">&#10005;</button>
+      </div>`).join('')}
+      <div class="subtask-add-row">
+        <input type="text" class="st-inp" data-gid="${g.id}" placeholder="Add a step..."/>
+        <button type="button" class="subtask-add-btn st-add" data-gid="${g.id}">+ Add</button>
+      </div>
+    </div>`;
 }
 
 function renderGoalsWidget(){
@@ -529,56 +653,85 @@ function renderGoalsWidget(){
   if(!el){el=document.createElement('div');el.id='w-goals';el.className='widget';document.getElementById('planner-canvas').appendChild(el);}
   applyWidgetSize(el,'goals');
   const w=S.widgets.goals;
+  const active=S.goals.filter(g=>!g.done).sort((a,b)=>(a.deadline||'9999')<(b.deadline||'9999')?-1:(a.deadline||'9999')>(b.deadline||'9999')?1:0);
+  const done=S.goals.filter(g=>g.done);
   el.innerHTML=`
-    <div class="widget-header"><div class="widget-title"><div class="dot"></div>Goals</div><div class="widget-header-btns"><button class="widget-collapse">${w.collapsed?'+':'&#8722;'}</button></div></div>
+    <div class="widget-header"><div class="widget-title"><div class="dot"></div>Goals${active.length?` <span class="goal-count">${active.length}</span>`:''}</div><div class="widget-header-btns"><button class="widget-collapse">${w.collapsed?'+':'&#8722;'}</button></div></div>
     <div class="widget-body" style="${w.h?'overflow-y:auto;height:calc(100% - 42px);':''}">
       <button class="add-goal-trigger" id="add-goal-trigger">+ Add a goal...</button>
-      <div>${S.goals.length===0?'<div class="empty">No goals yet</div>':S.goals.map(g=>`
-        <div class="goal-item${g.done?' done':''}${goalExpired(g)?' expired':''}" data-gid="${g.id}">
-          <div class="goal-check">${g.done?'<svg width="10" height="10" viewBox="0 0 12 12"><polyline points="1,6 4,10 11,2" fill="none" stroke="var(--success)" stroke-width="2" stroke-linecap="round"/></svg>':''}</div>
-          <div class="goal-body">
-            <div class="goal-txt">${esc(g.text)}</div>
-            ${g.deadline?`<div class="goal-dead${goalExpired(g)?' exp':''}">${goalExpired(g)?'&#9888; Expired: ':'Due: '}${g.deadline}</div>`:''}
-          </div>
-          <div class="goal-acts">
-            <button class="goal-act-btn edit-goal-btn" data-gid="${g.id}">&#9998;</button>
-            <button class="goal-act-btn del del-goal-btn" data-gid="${g.id}">&#10005;</button>
-          </div>
-        </div>
-        <div class="subtask-list">
-          ${(g.subtasks||[]).map(st=>`<div class="subtask-item${st.done?' st-done':''}" data-stid="${st.id}" data-pgid="${g.id}">
-            <div class="subtask-check">${st.done?'<svg width="8" height="8" viewBox="0 0 12 12"><polyline points="1,6 4,10 11,2" fill="none" stroke="var(--success)" stroke-width="2.5" stroke-linecap="round"/></svg>':''}</div>
-            <span>${esc(st.text)}</span>
-            <button class="subtask-del" data-stdel="${st.id}" data-pgid="${g.id}">&#10005;</button>
-          </div>`).join('')}
-          <div class="subtask-add-row">
-            <input type="text" class="st-inp" data-gid="${g.id}" placeholder="Add subtask..."/>
-            <button class="subtask-add-btn st-add" data-gid="${g.id}">+ Add</button>
-          </div>
-        </div>`).join('')}
+      <div>${S.goals.length===0?'<div class="empty">No goals yet. Add one and give it a time limit.</div>':''}
+        ${active.map(g=>goalItemHTML(g)+goalStepsHTML(g)).join('')}
+        ${!active.length&&done.length?'<div class="empty">All goals completed. Nice work.</div>':''}
       </div>
+      ${done.length?`<div class="goals-done-section">
+        <button type="button" class="goals-done-toggle" id="goals-done-toggle" aria-expanded="${_goalsShowDone}">${_goalsShowDone?'&#9662;':'&#9656;'} Completed (${done.length})</button>
+        ${_goalsShowDone?`<div class="goals-done-list">${done.map(g=>goalItemHTML(g)).join('')}</div>`:''}
+      </div>`:''}
     </div>
     <div class="resize-handle"></div>`;
   bindDraggable(el,'goals');bindResize(el,'goals');
   el.querySelector('.widget-collapse').onclick=()=>{S.widgets.goals.collapsed=!S.widgets.goals.collapsed;saveWidgets();renderGoalsWidget();};
   el.querySelector('#add-goal-trigger').onclick=()=>openGoalModal(null);
-  el.querySelectorAll('.goal-item[data-gid]').forEach(g=>{g.onclick=e=>{if(e.target.closest('.goal-acts'))return;const goal=S.goals.find(x=>x.id===g.dataset.gid);if(!goal)return;saveGoal({...goal,done:!goal.done});renderGoalsWidget();};});
+  el.querySelector('#goals-done-toggle')?.addEventListener('click',()=>{_goalsShowDone=!_goalsShowDone;try{localStorage.setItem('progrex_goals_show_done',_goalsShowDone?'1':'0');}catch(e){}renderGoalsWidget();});
+  el.querySelectorAll('[data-gcheck]').forEach(b=>{b.onclick=e=>{e.stopPropagation();const goal=S.goals.find(x=>x.id===b.dataset.gcheck);if(!goal)return;saveGoal({...goal,done:!goal.done});renderGoalsWidget();};});
+  el.querySelectorAll('.goal-item[data-gid] .goal-body').forEach(body=>{body.onclick=()=>{const g=S.goals.find(x=>x.id===body.closest('.goal-item').dataset.gid);if(g)openGoalModal(g);};});
   el.querySelectorAll('.edit-goal-btn').forEach(b=>{b.onclick=e=>{e.stopPropagation();openGoalModal(S.goals.find(x=>x.id===b.dataset.gid));};});
-  el.querySelectorAll('.del-goal-btn').forEach(b=>{b.onclick=e=>{e.stopPropagation();removeGoal(b.dataset.gid);renderGoalsWidget();};});
+  el.querySelectorAll('.del-goal-btn').forEach(b=>{b.onclick=e=>{e.stopPropagation();const g=S.goals.find(x=>x.id===b.dataset.gid);if(!g)return;if(!confirm(`Delete the goal "${g.text}"? This can't be undone.`))return;removeGoal(b.dataset.gid);renderGoalsWidget();};});
   el.querySelectorAll('.subtask-check').forEach(chk=>{chk.onclick=e=>{e.stopPropagation();const item=chk.closest('.subtask-item');const goalId=item.dataset.pgid,stid=item.dataset.stid;const g=S.goals.find(x=>x.id===goalId);const st=(g?.subtasks||[]).find(s=>s.id===stid);if(st){saveSubtask(goalId,{...st,done:!st.done});renderGoalsWidget();}};});
   el.querySelectorAll('[data-stdel]').forEach(b=>{b.onclick=e=>{e.stopPropagation();removeSubtask(b.dataset.pgid,b.dataset.stdel);renderGoalsWidget();};});
-  el.querySelectorAll('.st-add').forEach(btn=>{btn.onclick=e=>{e.stopPropagation();const gid=btn.dataset.gid;const inp=el.querySelector(`.st-inp[data-gid="${gid}"]`);const text=inp.value.trim();if(!text)return;saveSubtask(gid,{id:crypto.randomUUID(),text,done:false});renderGoalsWidget();};});
-  el.querySelectorAll('.st-inp').forEach(inp=>{inp.onkeydown=e=>{if(e.key!=='Enter')return;e.stopPropagation();const gid=inp.dataset.gid;const text=inp.value.trim();if(!text)return;saveSubtask(gid,{id:crypto.randomUUID(),text,done:false});renderGoalsWidget();};});
+  const addStep=(gid,inp)=>{const text=inp.value.trim();if(!text)return;saveSubtask(gid,{id:crypto.randomUUID(),text,done:false});renderGoalsWidget();el.querySelector(`.st-inp[data-gid="${gid}"]`)?.focus();};
+  el.querySelectorAll('.st-add').forEach(btn=>{btn.onclick=e=>{e.stopPropagation();const gid=btn.dataset.gid;addStep(gid,el.querySelector(`.st-inp[data-gid="${gid}"]`));};});
+  el.querySelectorAll('.st-inp').forEach(inp=>{inp.onkeydown=e=>{if(e.key!=='Enter')return;e.stopPropagation();addStep(inp.dataset.gid,inp);};});
 }
 
 // ── NOTES ─────────────────────────────────────────────────────────────────────
 let _noteSearch='',_noteSaveTmr=null,_draggingNoteId=null;
+let _noteSelectMode=false;const _noteSelected=new Set();
+
+// HTML that came from storage or the clipboard is cleaned before it is shown.
+const NOTE_ALLOWED_TAGS=new Set(['p','div','br','b','strong','i','em','u','s','strike','del','a','ul','ol','li','h1','h2','h3','h4','blockquote','hr','span','font','mark','code','pre','sub','sup']);
+const NOTE_DROP_TAGS=new Set(['script','style','iframe','object','embed','link','meta','svg','math','img','video','audio','source','form','input','button','textarea','select','option','template','noscript','frame','frameset','base','canvas']);
+const NOTE_STYLE_PROPS=['color','background-color','font-weight','font-style','text-decoration','text-align'];
+function safeHref(h){h=(h||'').trim();return /^(https?:|mailto:)/i.test(h)?h:'';}
+function sanitizeNoteHTML(html){
+  const doc=new DOMParser().parseFromString(`<body>${html||''}</body>`,'text/html');
+  const clean=node=>{
+    [...node.childNodes].forEach(n=>{
+      if(n.nodeType===8){n.remove();return;}           // comments
+      if(n.nodeType!==1)return;                         // text stays
+      const tag=n.tagName.toLowerCase();
+      if(NOTE_DROP_TAGS.has(tag)){n.remove();return;}
+      clean(n);
+      if(!NOTE_ALLOWED_TAGS.has(tag)){n.replaceWith(...n.childNodes);return;}
+      [...n.attributes].forEach(a=>{
+        const name=a.name.toLowerCase();
+        if(tag==='a'&&name==='href'){const h=safeHref(a.value);if(h)n.setAttribute('href',h);else n.removeAttribute('href');return;}
+        if(tag==='ul'&&name==='class'){if(/\bchecklist\b/.test(a.value))n.setAttribute('class','checklist');else n.removeAttribute('class');return;}
+        if(tag==='li'&&name==='data-checked'){n.setAttribute('data-checked',a.value==='true'?'true':'false');return;}
+        if(tag==='font'&&name==='color'&&/^#?[0-9a-z]+$/i.test(a.value))return;
+        if(tag==='font'&&name==='size'&&/^[1-7]$/.test(a.value))return;
+        if(name==='style'){
+          const kept=[];
+          a.value.split(';').forEach(decl=>{const i=decl.indexOf(':');if(i<0)return;const prop=decl.slice(0,i).trim().toLowerCase(),val=decl.slice(i+1).trim();
+            if(NOTE_STYLE_PROPS.includes(prop)&&/^[#(),.%\w\s-]+$/.test(val)&&!/url|expression/i.test(val))kept.push(`${prop}:${val}`);});
+          if(kept.length)n.setAttribute('style',kept.join(';'));else n.removeAttribute('style');return;
+        }
+        n.removeAttribute(a.name);                      // on*, src, id, class, etc.
+      });
+      if(tag==='a'){n.setAttribute('target','_blank');n.setAttribute('rel','noopener noreferrer');}
+    });
+  };
+  clean(doc.body);
+  return doc.body.innerHTML;
+}
+// Plain text of a note's HTML, without running anything in it.
+function stripHTML(html){const d=new DOMParser().parseFromString(`<body>${html||''}</body>`,'text/html');return d.body.textContent||'';}
 
 function renderNotes(){
   applyNotesLayout();renderNotesList();renderNoteEditor();
   document.getElementById('notes-search').oninput=e=>{_noteSearch=e.target.value;renderNotesList();};
   document.getElementById('notes-search').value=_noteSearch;
-  document.getElementById('new-note-btn').onclick=()=>{const n={id:crypto.randomUUID(),title:'Untitled',body:'',groupId:null,updatedAt:new Date().toISOString()};saveNote(n);S.activeNoteId=n.id;renderNotesList();renderNoteEditor();};
+  document.getElementById('new-note-btn').onclick=()=>{exitNoteSelect();const n={id:crypto.randomUUID(),title:'Untitled',body:'',groupId:null,updatedAt:new Date().toISOString()};saveNote(n);S.activeNoteId=n.id;renderNotesList();renderNoteEditor();document.getElementById('note-title-inp')?.select();};
   document.getElementById('new-group-btn').onclick=()=>{const g={id:crypto.randomUUID(),name:'New Group'};saveNoteGroup(g);renderNotesList();};
   document.getElementById('layout-two').onclick=()=>{S.notesLayout='two';saveLocal();applyNotesLayout();};
   document.getElementById('layout-one').onclick=()=>{S.notesLayout='one';saveLocal();applyNotesLayout();};
@@ -591,10 +744,36 @@ function applyNotesLayout(){
   sidebar?.classList.toggle('hidden',S.notesLayout==='one');
 }
 
+// Delete one or more notes after one confirmation. Returns true if deleted.
+function deleteNotes(ids){
+  ids=ids.filter(id=>S.notes.some(n=>n.id===id));if(!ids.length)return false;
+  const msg=ids.length===1?`Delete "${S.notes.find(n=>n.id===ids[0])?.title||'Untitled'}"? This can't be undone.`:`Delete ${ids.length} notes? This can't be undone.`;
+  if(!confirm(msg))return false;
+  ids.forEach(id=>{removeNote(id);_noteSelected.delete(id);});
+  if(!S.notes.some(n=>n.id===S.activeNoteId)){
+    const next=[...S.notes].sort((a,b)=>new Date(b.updatedAt)-new Date(a.updatedAt))[0];
+    S.activeNoteId=next?next.id:null;
+  }
+  saveLocal();showSyncStatus(ids.length===1?'Note deleted':`${ids.length} notes deleted`);
+  return true;
+}
+function exitNoteSelect(){_noteSelectMode=false;_noteSelected.clear();}
+function renderNoteSelectBar(){
+  const bar=document.getElementById('notes-select-bar');if(!bar)return;
+  if(!S.notes.length){bar.innerHTML='';return;}
+  bar.innerHTML=_noteSelectMode
+    ?`<span class="nsb-count">${_noteSelected.size} selected</span><button type="button" class="nsb-btn danger" id="nsb-delete"${_noteSelected.size?'':' disabled'}>Delete</button><button type="button" class="nsb-btn" id="nsb-cancel">Cancel</button>`
+    :`<button type="button" class="nsb-btn" id="nsb-select">Select notes</button>`;
+  bar.querySelector('#nsb-select')?.addEventListener('click',()=>{_noteSelectMode=true;renderNotesList();});
+  bar.querySelector('#nsb-cancel')?.addEventListener('click',()=>{exitNoteSelect();renderNotesList();});
+  bar.querySelector('#nsb-delete')?.addEventListener('click',()=>{if(deleteNotes([..._noteSelected])){exitNoteSelect();renderNotesList();renderNoteEditor();}});
+}
+
 function renderNotesList(){
   const container=document.getElementById('notes-groups-list');if(!container)return;
+  renderNoteSelectBar();
   let notes=[...S.notes];
-  if(_noteSearch)notes=notes.filter(n=>(n.title||'').toLowerCase().includes(_noteSearch.toLowerCase())||(n.body||'').toLowerCase().includes(_noteSearch.toLowerCase()));
+  if(_noteSearch){const q=_noteSearch.toLowerCase();notes=notes.filter(n=>(n.title||'').toLowerCase().includes(q)||stripHTML(n.body||'').toLowerCase().includes(q));}
   notes.sort((a,b)=>new Date(b.updatedAt)-new Date(a.updatedAt));
   const ungrouped=notes.filter(n=>!n.groupId);
   let html=dropZoneHTML(null,'top')+ungrouped.map(n=>noteItemHTML(n)).join('')+dropZoneHTML(null,'bottom');
@@ -606,9 +785,20 @@ function renderNotesList(){
     html+=dropZoneHTML(g.id,'bottom')+'</div>';
   });
   container.innerHTML=html;
+  container.classList.toggle('selecting',_noteSelectMode);
   container.querySelectorAll('.note-list-item[data-nid]').forEach(item=>{
-    item.onclick=()=>{S.activeNoteId=item.dataset.nid;saveLocal();renderNoteEditor();container.querySelectorAll('.note-list-item').forEach(x=>x.classList.toggle('active',x.dataset.nid===S.activeNoteId));};
-    item.addEventListener('dragstart',e=>{_draggingNoteId=item.dataset.nid;item.classList.add('dragging-note');e.dataTransfer.effectAllowed='move';});
+    const nid=item.dataset.nid;
+    item.onclick=e=>{
+      if(e.target.closest('.note-item-del'))return;
+      if(_noteSelectMode){if(_noteSelected.has(nid))_noteSelected.delete(nid);else _noteSelected.add(nid);renderNotesList();return;}
+      S.activeNoteId=nid;saveLocal();renderNoteEditor();container.querySelectorAll('.note-list-item').forEach(x=>x.classList.toggle('active',x.dataset.nid===S.activeNoteId));
+    };
+    item.querySelector('.note-item-del')?.addEventListener('click',e=>{e.stopPropagation();if(deleteNotes([nid])){renderNotesList();renderNoteEditor();}});
+    // Long-press on touch screens starts selecting with this note picked
+    let lpTimer=null;
+    item.addEventListener('touchstart',()=>{lpTimer=setTimeout(()=>{lpTimer=null;_noteSelectMode=true;_noteSelected.add(nid);renderNotesList();},550);},{passive:true});
+    ['touchend','touchmove','touchcancel'].forEach(ev=>item.addEventListener(ev,()=>{if(lpTimer){clearTimeout(lpTimer);lpTimer=null;}},{passive:true}));
+    item.addEventListener('dragstart',e=>{if(_noteSelectMode){e.preventDefault();return;}_draggingNoteId=nid;item.classList.add('dragging-note');e.dataTransfer.effectAllowed='move';});
     item.addEventListener('dragend',()=>{_draggingNoteId=null;item.classList.remove('dragging-note');container.querySelectorAll('.note-drop-zone').forEach(z=>z.classList.remove('drag-over'));});
   });
   container.querySelectorAll('.note-drop-zone').forEach(zone=>{
@@ -635,55 +825,357 @@ function renderNotesList(){
 }
 
 function dropZoneHTML(gid,pos){return`<div class="note-drop-zone" data-gid="${gid}" data-pos="${pos}" style="margin:2px 4px;"></div>`;}
-function noteItemHTML(n){return`<div class="note-list-item${S.activeNoteId===n.id?' active':''}" data-nid="${n.id}" draggable="true"><div class="note-list-title">${esc(n.title||'Untitled')}</div><div class="note-list-preview">${stripHTML(n.body||'').slice(0,55)||'No content'}</div><div class="note-list-date">${new Date(n.updatedAt).toLocaleDateString()}</div></div>`;}
-function stripHTML(html){const d=document.createElement('div');d.innerHTML=html;return d.textContent||d.innerText||'';}
+function noteItemHTML(n){
+  const sel=_noteSelected.has(n.id);
+  const preview=stripHTML(n.body||'').slice(0,55);
+  return`<div class="note-list-item${S.activeNoteId===n.id&&!_noteSelectMode?' active':''}${sel?' selected':''}" data-nid="${n.id}" draggable="${_noteSelectMode?'false':'true'}">
+    ${_noteSelectMode?`<span class="note-item-chk${sel?' on':''}" aria-hidden="true">${sel?'&#10003;':''}</span>`:''}
+    <div class="note-item-main"><div class="note-list-title">${esc(n.title||'Untitled')}</div><div class="note-list-preview">${preview?esc(preview):'No content'}</div><div class="note-list-date">${new Date(n.updatedAt).toLocaleDateString()}</div></div>
+    ${_noteSelectMode?'':`<button type="button" class="note-item-del" title="Delete note" aria-label="Delete note">&#128465;</button>`}
+  </div>`;
+}
 
 function renderNoteEditor(){
   const emptyState=document.getElementById('note-empty-state'),editorWrap=document.getElementById('note-editor-wrap');if(!editorWrap)return;
   const note=S.notes.find(n=>n.id===S.activeNoteId);
   if(!note){emptyState.style.display='flex';editorWrap.classList.remove('open');return;}
   emptyState.style.display='none';editorWrap.classList.add('open');
-  const titleInp=document.getElementById('note-title-inp'),content=document.getElementById('note-content'),charCount=document.getElementById('note-char-count'),groupSel=document.getElementById('note-group-sel');
+  const titleInp=document.getElementById('note-title-inp'),content=document.getElementById('note-content'),groupSel=document.getElementById('note-group-sel');
   if(!content)return;
-  titleInp.value=note.title||'';content.innerHTML=note.body||'';
+  titleInp.value=note.title||'';content.innerHTML=sanitizeNoteHTML(note.body||'');
   updateNoteCharCount(note);
   groupSel.innerHTML=`<option value="">No group</option>${S.noteGroups.map(g=>`<option value="${g.id}"${note.groupId===g.id?' selected':''}>${esc(g.name)}</option>`).join('')}`;
   groupSel.onchange=()=>{const n=S.notes.find(x=>x.id===S.activeNoteId);if(!n)return;saveNote({...n,groupId:groupSel.value||null,updatedAt:new Date().toISOString()});renderNotesList();};
   titleInp.oninput=()=>{const n=S.notes.find(x=>x.id===S.activeNoteId);if(!n)return;saveNote({...n,title:titleInp.value,updatedAt:new Date().toISOString()});clearTimeout(_noteSaveTmr);_noteSaveTmr=setTimeout(()=>renderNotesList(),400);};
-  content.oninput=()=>{const n=S.notes.find(x=>x.id===S.activeNoteId);if(!n)return;if(stripHTML(content.innerHTML).length>NOTE_CHAR_LIMIT){content.innerHTML=n.body;return;}saveNote({...n,body:content.innerHTML,updatedAt:new Date().toISOString()});updateNoteCharCount(S.notes.find(x=>x.id===S.activeNoteId));clearTimeout(_noteSaveTmr);_noteSaveTmr=setTimeout(()=>renderNotesList(),600);};
-  document.getElementById('note-del-btn').onclick=()=>{if(!confirm('Delete this note?'))return;removeNote(S.activeNoteId);S.activeNoteId=S.notes.length?S.notes[0].id:null;saveLocal();renderNotesList();renderNoteEditor();};
+  content.oninput=saveNoteContent;
+  document.getElementById('note-del-btn').onclick=()=>{if(deleteNotes([S.activeNoteId])){renderNotesList();renderNoteEditor();}};
   setupRichText();
+}
+function saveNoteContent(){
+  const content=document.getElementById('note-content');
+  const n=S.notes.find(x=>x.id===S.activeNoteId);if(!n||!content)return;
+  if(stripHTML(content.innerHTML).length>NOTE_CHAR_LIMIT){content.innerHTML=sanitizeNoteHTML(n.body);showSyncStatus(`Notes are limited to ${NOTE_CHAR_LIMIT.toLocaleString()} characters`);return;}
+  saveNote({...n,body:content.innerHTML,updatedAt:new Date().toISOString()});
+  updateNoteCharCount(S.notes.find(x=>x.id===S.activeNoteId));
+  clearTimeout(_noteSaveTmr);_noteSaveTmr=setTimeout(()=>renderNotesList(),600);
 }
 
 function updateNoteCharCount(n){const charCount=document.getElementById('note-char-count');if(!charCount||!n)return;const len=stripHTML(n.body||'').length;charCount.textContent=`${len} / ${NOTE_CHAR_LIMIT.toLocaleString()}`;charCount.style.color=len>NOTE_CHAR_LIMIT*0.9?'var(--danger)':'var(--text3)';}
 
+// ── NOTE EDITOR TOOLBAR ───────────────────────────────────────────────────────
+const RTE_TOOLS=[
+  {id:'format',label:'Headings'},{id:'bold',label:'Bold'},{id:'italic',label:'Italic'},{id:'underline',label:'Underline'},
+  {id:'strike',label:'Strikethrough'},{id:'bullets',label:'Bulleted list'},{id:'numbers',label:'Numbered list'},
+  {id:'checklist',label:'Checklist'},{id:'color',label:'Text color'},{id:'highlight',label:'Highlight'},
+  {id:'link',label:'Link'},{id:'quote',label:'Quote'},{id:'divider',label:'Divider'},{id:'align',label:'Alignment'},
+  {id:'indent',label:'Indent'},{id:'size',label:'Font size'},{id:'undo',label:'Undo and redo'},{id:'clear',label:'Clear formatting'},
+];
+const RTE_DEFAULT_HIDDEN=['divider','align','indent','size'];
+const RTE_TEXT_COLORS=['#1a1a18','#6b7280','#dc2626','#ea580c','#ca8a04','#16a34a','#2563eb','#7c3aed','#db2777'];
+const RTE_HL_COLORS=['#fef08a','#bbf7d0','#bfdbfe','#fbcfe8','#fed7aa','#e9d5ff','#e5e7eb'];
+function getRteHidden(){
+  if(Array.isArray(S.rteHidden))return S.rteHidden;
+  try{const v=JSON.parse(localStorage.getItem('progrex_rte_hidden')||'null');if(Array.isArray(v))return v;}catch(e){}
+  return RTE_DEFAULT_HIDDEN;
+}
+function setRteHidden(list){S.rteHidden=list;saveLocal();try{localStorage.setItem('progrex_rte_hidden',JSON.stringify(list));}catch(e){}}
+function applyRteTools(){
+  const hidden=new Set(getRteHidden());
+  document.querySelectorAll('#rte-toolbar .rte-group[data-tool]').forEach(g=>{g.hidden=hidden.has(g.dataset.tool);});
+}
+
+let _rteRange=null,_rteBound=false;
+function rteContent(){return document.getElementById('note-content');}
+function rteSaveSel(){const c=rteContent(),sel=window.getSelection();if(c&&sel&&sel.rangeCount&&c.contains(sel.anchorNode))_rteRange=sel.getRangeAt(0).cloneRange();}
+function rteRestoreSel(){const c=rteContent();if(!c)return;c.focus();if(_rteRange){const sel=window.getSelection();sel.removeAllRanges();sel.addRange(_rteRange);}}
+function rteExec(cmd,val){rteRestoreSel();document.execCommand(cmd,false,val===undefined?null:val);rteSaveSel();saveNoteContent();updateRteState();}
+function closeRtePops(except){document.querySelectorAll('.rte-pop.open').forEach(p=>{if(p!==except)p.classList.remove('open');});}
+function updateRteState(){
+  document.querySelectorAll('#rte-toolbar .rte-btn[data-cmd]').forEach(b=>{let on=false;try{on=document.queryCommandState(b.dataset.cmd);}catch(e){}b.classList.toggle('active',!!on);});
+  const fmt=document.getElementById('rte-format');
+  if(fmt){let v='';try{v=(document.queryCommandValue('formatBlock')||'').toLowerCase().replace(/[<>]/g,'');}catch(e){}fmt.value=['h1','h2','h3'].includes(v)?v:'p';}
+  const li=rteClosest('li');document.getElementById('rte-checklist')?.classList.toggle('active',!!(li&&li.parentElement?.classList.contains('checklist')));
+}
+function rteClosest(tag){
+  const c=rteContent(),sel=window.getSelection();if(!c||!sel||!sel.rangeCount)return null;
+  let n=sel.anchorNode;while(n&&n!==c){if(n.nodeType===1&&n.tagName.toLowerCase()===tag)return n;n=n.parentNode;}return null;
+}
+function toggleChecklist(){
+  rteRestoreSel();
+  const li=rteClosest('li');const list=li?.parentElement;
+  if(list&&list.tagName.toLowerCase()==='ul'&&list.classList.contains('checklist')){
+    list.classList.remove('checklist');if(!list.getAttribute('class'))list.removeAttribute('class');
+    list.querySelectorAll(':scope > li').forEach(x=>x.removeAttribute('data-checked'));
+  }else{
+    if(!list||list.tagName.toLowerCase()!=='ul')document.execCommand('insertUnorderedList');
+    const ul=rteClosest('ul');
+    if(ul){ul.classList.add('checklist');ul.querySelectorAll(':scope > li').forEach(x=>{if(x.getAttribute('data-checked')!=='true')x.setAttribute('data-checked','false');});}
+  }
+  rteSaveSel();saveNoteContent();updateRteState();
+}
+function buildSwatches(popId,barId,colors,cmd){
+  const pop=document.getElementById(popId),bar=document.getElementById(barId);if(!pop)return;
+  pop.innerHTML=`<div class="rte-swatches">${colors.map(c=>`<button type="button" class="rte-swatch" data-color="${c}" style="background:${c}" title="${c}" aria-label="${c}"></button>`).join('')}</div>
+    <label class="rte-custom-color">Custom <input type="color" value="${colors[0]}"/></label>
+    ${cmd==='hiliteColor'?'<button type="button" class="rte-pop-link" data-color="transparent">Remove highlight</button>':''}`;
+  const apply=c=>{rteExec(cmd,c);if(bar&&c!=='transparent')bar.style.background=c;pop.classList.remove('open');};
+  pop.querySelectorAll('[data-color]').forEach(b=>{b.onmousedown=e=>e.preventDefault();b.onclick=()=>apply(b.dataset.color);});
+  const inp=pop.querySelector('input[type=color]');inp.onchange=()=>apply(inp.value);
+  if(bar)bar.style.background=cmd==='hiliteColor'?colors[0]:colors[2];
+}
+function renderRteCustomizer(){
+  const pop=document.getElementById('rte-custom-pop');if(!pop)return;
+  const hidden=new Set(getRteHidden());
+  pop.innerHTML=`<div class="rte-pop-title">Show in toolbar</div>
+    ${RTE_TOOLS.map(t=>`<label class="rte-custom-row"><input type="checkbox" data-tool="${t.id}"${hidden.has(t.id)?'':' checked'}/> ${esc(t.label)}</label>`).join('')}
+    <button type="button" class="rte-pop-link" id="rte-custom-reset">Reset to default</button>`;
+  pop.querySelectorAll('input[data-tool]').forEach(chk=>{chk.onchange=()=>{const h=new Set(getRteHidden());if(chk.checked)h.delete(chk.dataset.tool);else h.add(chk.dataset.tool);setRteHidden([...h]);applyRteTools();};});
+  pop.querySelector('#rte-custom-reset').onclick=()=>{setRteHidden([...RTE_DEFAULT_HIDDEN]);applyRteTools();renderRteCustomizer();};
+}
+function promptLink(){
+  rteSaveSel();
+  let url=prompt('Link address:','https://');if(!url)return;url=url.trim();
+  if(!/^[a-z][a-z0-9+.-]*:/i.test(url))url='https://'+url;
+  if(!safeHref(url)){alert('Only web (https://) and email (mailto:) links are allowed.');return;}
+  rteExec('createLink',url);
+  const a=rteClosest('a');if(a){a.setAttribute('target','_blank');a.setAttribute('rel','noopener noreferrer');saveNoteContent();}
+}
+
 function setupRichText(){
-  const content=document.getElementById('note-content');if(!content)return;
-  document.querySelectorAll('.rte-btn[data-cmd]').forEach(btn=>{btn.onclick=e=>{e.preventDefault();document.execCommand(btn.dataset.cmd,false,null);content.focus();};});
-  document.getElementById('rte-undo')?.addEventListener('click',e=>{e.preventDefault();document.execCommand('undo');content.focus();});
-  document.getElementById('rte-redo')?.addEventListener('click',e=>{e.preventDefault();document.execCommand('redo');content.focus();});
-  document.getElementById('rte-format').onchange=function(){document.execCommand('formatBlock',false,this.value);content.focus();this.value='p';};
-  document.getElementById('rte-size').onchange=function(){document.execCommand('fontSize',false,this.value);content.focus();};
-  document.getElementById('rte-text-color').oninput=function(){document.execCommand('foreColor',false,this.value);content.focus();};
-  document.getElementById('rte-bg-color').oninput=function(){document.execCommand('hiliteColor',false,this.value);content.focus();};
-  document.getElementById('rte-link').onclick=()=>{const url=prompt('Enter URL:','https://');if(url)document.execCommand('createLink',false,url);content.focus();};
-  document.getElementById('rte-quote').onclick=()=>{document.execCommand('formatBlock',false,'blockquote');content.focus();};
+  applyRteTools();
+  if(_rteBound)return;_rteBound=true;           // bind once; the editor element is reused
+  const content=rteContent();if(!content)return;
+  const tb=document.getElementById('rte-toolbar');
+  // Buttons must not steal the text selection
+  tb?.querySelectorAll('button').forEach(b=>b.addEventListener('mousedown',e=>e.preventDefault()));
+  tb?.querySelectorAll('.rte-btn[data-cmd]').forEach(btn=>{btn.onclick=()=>rteExec(btn.dataset.cmd);});
+  document.getElementById('rte-undo').onclick=()=>rteExec('undo');
+  document.getElementById('rte-redo').onclick=()=>rteExec('redo');
+  document.getElementById('rte-clear').onclick=()=>{rteExec('removeFormat');rteExec('unlink');};
+  document.getElementById('rte-checklist').onclick=toggleChecklist;
+  document.getElementById('rte-quote').onclick=()=>{const q=rteClosest('blockquote');rteExec('formatBlock',q?'<p>':'<blockquote>');};
+  document.getElementById('rte-link').onclick=promptLink;
+  document.getElementById('rte-format').onchange=function(){rteExec('formatBlock','<'+this.value+'>');};
+  document.getElementById('rte-size').onchange=function(){rteExec('fontSize',this.value);};
+  buildSwatches('rte-color-pop','rte-color-bar',RTE_TEXT_COLORS,'foreColor');
+  buildSwatches('rte-hl-pop','rte-hl-bar',RTE_HL_COLORS,'hiliteColor');
+  const popToggle=(btnId,popId,onOpen)=>{const btn=document.getElementById(btnId),pop=document.getElementById(popId);if(!btn||!pop)return;
+    btn.onclick=e=>{e.stopPropagation();const open=!pop.classList.contains('open');closeRtePops();if(open){onOpen?.();pop.classList.add('open');}};
+    pop.addEventListener('click',e=>e.stopPropagation());};
+  popToggle('rte-color-btn','rte-color-pop');
+  popToggle('rte-hl-btn','rte-hl-pop');
+  popToggle('rte-custom-btn','rte-custom-pop',renderRteCustomizer);
+  popToggle('note-export-btn','note-export-pop');
+  document.querySelectorAll('#note-export-pop [data-export]').forEach(b=>{b.onclick=()=>{document.getElementById('note-export-pop').classList.remove('open');exportActiveNote(b.dataset.export);};});
+  document.addEventListener('click',()=>closeRtePops());
+  // Selection tracking + toolbar state
+  document.addEventListener('selectionchange',()=>{const sel=window.getSelection();if(sel&&sel.rangeCount&&content.contains(sel.anchorNode)){rteSaveSel();updateRteState();}});
+  // Paste: keep formatting but strip anything unsafe
+  content.addEventListener('paste',e=>{
+    const cd=e.clipboardData;if(!cd)return;e.preventDefault();
+    const html=cd.getData('text/html');
+    if(html)document.execCommand('insertHTML',false,sanitizeNoteHTML(html));
+    else document.execCommand('insertText',false,cd.getData('text/plain'));
+    saveNoteContent();
+  });
+  // Drops of HTML from other pages go through the same cleaner
+  content.addEventListener('drop',e=>{const html=e.dataTransfer?.getData('text/html');if(!html)return;e.preventDefault();document.execCommand('insertHTML',false,sanitizeNoteHTML(html));saveNoteContent();});
+  // Checklist: click the box to tick; new items start unticked
+  content.addEventListener('click',e=>{
+    const li=e.target.closest&&e.target.closest('li');if(!li||!li.parentElement?.classList.contains('checklist'))return;
+    if(e.clientX-li.getBoundingClientRect().left>24)return;
+    li.setAttribute('data-checked',li.getAttribute('data-checked')==='true'?'false':'true');saveNoteContent();
+  });
+  content.addEventListener('keydown',e=>{
+    if(e.key==='Enter')setTimeout(()=>{const li=rteClosest('li');if(li&&li.parentElement?.classList.contains('checklist')&&!li.textContent.trim()){li.setAttribute('data-checked','false');saveNoteContent();}},0);
+    if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();promptLink();}
+  });
+  // Floating toolbar on text selection
   const ft=document.getElementById('floating-toolbar');
-  document.querySelectorAll('.ft-btn[data-cmd]').forEach(btn=>{btn.onclick=e=>{e.preventDefault();document.execCommand(btn.dataset.cmd,false,null);content.focus();};});
-  document.getElementById('ft-link')?.addEventListener('click',()=>{const url=prompt('Enter URL:','https://');if(url)document.execCommand('createLink',false,url);content.focus();});
+  ft?.querySelectorAll('button').forEach(b=>b.addEventListener('mousedown',e=>e.preventDefault()));
+  ft?.querySelectorAll('.ft-btn[data-cmd]').forEach(btn=>{btn.onclick=()=>rteExec(btn.dataset.cmd);});
+  document.getElementById('ft-link')?.addEventListener('click',promptLink);
   content.addEventListener('mouseup',()=>setTimeout(showFloatingToolbar,10));
+  content.addEventListener('keyup',e=>{if(e.shiftKey)setTimeout(showFloatingToolbar,10);});
   document.addEventListener('mousedown',e=>{if(ft&&!ft.contains(e.target))ft.classList.remove('visible');});
 }
 
 function showFloatingToolbar(){
   const ft=document.getElementById('floating-toolbar');
   const sel=window.getSelection();
-  if(!sel||sel.isCollapsed||!sel.rangeCount){ft?.classList.remove('visible');return;}
+  if(!sel||sel.isCollapsed||!sel.rangeCount||!rteContent()?.contains(sel.anchorNode)){ft?.classList.remove('visible');return;}
   const rect=sel.getRangeAt(0).getBoundingClientRect();
   if(rect.width===0){ft?.classList.remove('visible');return;}
   ft.classList.add('visible');
   ft.style.left=Math.max(50,rect.left+rect.width/2)+'px';
-  ft.style.top=Math.max(10,rect.top+window.scrollY-44)+'px';
+  ft.style.top=Math.max(10,rect.top-44)+'px';
+}
+
+// ── NOTE EXPORT ───────────────────────────────────────────────────────────────
+// A note's HTML becomes a list of blocks that each exporter turns into its format.
+// block = {type:'p'|'h1'|'h2'|'h3'|'li'|'quote'|'hr', level, ordered, index, checked, runs:[{text,b,i,u,s,href}]}
+function noteToBlocks(html){
+  const doc=new DOMParser().parseFromString(`<body>${sanitizeNoteHTML(html||'')}</body>`,'text/html');
+  const blocks=[];let cur=null;
+  const flush=()=>{
+    if(cur){
+      const r=cur.runs;if(r.length){r[0].text=r[0].text.replace(/^\s+/,'');r[r.length-1].text=r[r.length-1].text.replace(/\s+$/,'');}
+      cur.runs=r.filter(x=>x.text);
+      if(cur.runs.length||cur.type==='li')blocks.push(cur);
+    }
+    cur=null;
+  };
+  const ensure=ctx=>{if(!cur)cur={type:ctx.type||'p',level:ctx.level||0,ordered:!!ctx.ordered,index:ctx.index||0,checked:ctx.checked,runs:[]};return cur;};
+  const walk=(node,fmt,ctx)=>{
+    node.childNodes.forEach(n=>{
+      if(n.nodeType===3){const t=n.nodeValue.replace(/\s+/g,' ');if(t&&(t!==' '||cur))ensure(ctx).runs.push({text:t,...fmt});return;}
+      if(n.nodeType!==1)return;
+      const tag=n.tagName.toLowerCase();
+      if(tag==='br'){ensure(ctx);flush();return;}
+      if(tag==='hr'){flush();blocks.push({type:'hr',runs:[]});return;}
+      if(/^h[1-6]$/.test(tag)){flush();walk(n,fmt,{...ctx,type:'h'+Math.min(3,+tag[1])});flush();return;}
+      if(tag==='blockquote'){flush();walk(n,fmt,{...ctx,type:'quote'});flush();return;}
+      if(tag==='ul'||tag==='ol'){
+        flush();const check=tag==='ul'&&n.classList.contains('checklist');const level=ctx.listLevel||0;let i=0;
+        [...n.children].forEach(li=>{if(li.tagName.toLowerCase()!=='li')return;i++;
+          walk(li,fmt,{type:'li',level,listLevel:level+1,ordered:tag==='ol',index:i,checked:check?li.getAttribute('data-checked')==='true':undefined});flush();});
+        return;
+      }
+      if(tag==='p'||tag==='div'||tag==='li'||tag==='pre'){flush();walk(n,fmt,(ctx.type==='li'||ctx.type==='quote')?ctx:{...ctx,type:'p'});flush();return;}
+      const f={...fmt};const st=(n.getAttribute('style')||'').toLowerCase();
+      if(tag==='b'||tag==='strong'||/font-weight:\s*(bold|[6-9]00)/.test(st))f.b=true;
+      if(tag==='i'||tag==='em'||/font-style:\s*italic/.test(st))f.i=true;
+      if(tag==='u'||/underline/.test(st))f.u=true;
+      if(tag==='s'||tag==='strike'||tag==='del'||/line-through/.test(st))f.s=true;
+      if(tag==='a'){const h=safeHref(n.getAttribute('href'));if(h)f.href=h;}
+      walk(n,f,ctx);
+    });
+  };
+  walk(doc.body,{},{type:'p'});flush();
+  return blocks;
+}
+
+function mdEscape(t){return t.replace(/([\\`*_[\]#~|<>])/g,'\\$1');}
+function runsToMarkdown(runs){
+  return runs.map(r=>{
+    const m=r.text.match(/^(\s*)([\s\S]*?)(\s*)$/);let [,lead,body,trail]=m;if(!body)return r.text;
+    body=mdEscape(body);
+    if(r.href)body=`[${body}](${r.href.replace(/[()]/g,c=>encodeURIComponent(c))})`;
+    if(r.s)body=`~~${body}~~`;
+    if(r.i)body=`*${body}*`;
+    if(r.b)body=`**${body}**`;
+    return lead+body+trail;
+  }).join('');
+}
+function blocksToMarkdown(blocks,title){
+  const out=[];if(title)out.push(`# ${mdEscape(title)}`);
+  let prevLi=false;
+  blocks.forEach(b=>{
+    let line;
+    if(b.type==='hr')line='---';
+    else if(b.type==='h1')line='# '+runsToMarkdown(b.runs);
+    else if(b.type==='h2')line='## '+runsToMarkdown(b.runs);
+    else if(b.type==='h3')line='### '+runsToMarkdown(b.runs);
+    else if(b.type==='quote')line='> '+runsToMarkdown(b.runs);
+    else if(b.type==='li'){
+      const marker=b.checked!==undefined?`- [${b.checked?'x':' '}] `:b.ordered?`${b.index}. `:'- ';
+      line='    '.repeat(b.level)+marker+runsToMarkdown(b.runs);
+    }else line=runsToMarkdown(b.runs);
+    const isLi=b.type==='li';
+    if(out.length)out.push(isLi&&prevLi?'\n':'\n\n');
+    out.push(line);prevLi=isLi;
+  });
+  return out.join('')+'\n';
+}
+
+const _scriptLoads={};
+function loadScriptOnce(src){
+  if(!_scriptLoads[src])_scriptLoads[src]=new Promise((res,rej)=>{const s=document.createElement('script');s.src=src;s.async=true;s.onload=()=>res();s.onerror=()=>{delete _scriptLoads[src];rej(new Error('Could not load '+src));};document.head.appendChild(s);});
+  return _scriptLoads[src];
+}
+const DOCX_URL='https://cdn.jsdelivr.net/npm/docx@8.5.0/build/index.umd.js';
+const JSPDF_URL='https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js';
+
+function exportFileName(title,ext){const base=(title||'Untitled').replace(/[\\/:*?"<>|\x00-\x1f]+/g,' ').replace(/\s+/g,' ').trim().slice(0,80)||'Untitled';return `${base}.${ext}`;}
+function downloadBlob(blob,name){const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000);}
+
+async function exportActiveNote(kind){
+  const n=S.notes.find(x=>x.id===S.activeNoteId);if(!n)return;
+  const title=n.title||'Untitled';const blocks=noteToBlocks(n.body||'');
+  try{
+    if(kind==='md'){downloadBlob(new Blob([blocksToMarkdown(blocks,title)],{type:'text/markdown;charset=utf-8'}),exportFileName(title,'md'));}
+    else if(kind==='docx'){showSyncStatus('Preparing Word file...');await loadScriptOnce(DOCX_URL);downloadBlob(await blocksToDocx(blocks,title),exportFileName(title,'docx'));}
+    else if(kind==='pdf'){showSyncStatus('Preparing PDF...');await loadScriptOnce(JSPDF_URL);downloadBlob(blocksToPdf(blocks,title),exportFileName(title,'pdf'));}
+    showSyncStatus('Exported ✓');
+  }catch(err){console.error(err);showSyncStatus('Export failed — check your connection and try again');}
+}
+
+async function blocksToDocx(blocks,title){
+  const D=window.docx;
+  const runs=rs=>rs.map(r=>{
+    const tr=new D.TextRun({text:r.text,bold:!!r.b,italics:!!r.i,underline:r.u?{}:undefined,strike:!!r.s,style:r.href?'Hyperlink':undefined});
+    return r.href?new D.ExternalHyperlink({link:r.href,children:[tr]}):tr;
+  });
+  const paras=[new D.Paragraph({heading:D.HeadingLevel.TITLE,children:[new D.TextRun(title)]})];
+  blocks.forEach(b=>{
+    if(b.type==='hr'){paras.push(new D.Paragraph({border:{bottom:{style:D.BorderStyle.SINGLE,size:6,color:'999999',space:1}},children:[]}));return;}
+    if(b.type==='h1'||b.type==='h2'||b.type==='h3'){paras.push(new D.Paragraph({heading:D.HeadingLevel['HEADING_'+b.type[1]],children:runs(b.runs)}));return;}
+    if(b.type==='quote'){paras.push(new D.Paragraph({indent:{left:480},border:{left:{style:D.BorderStyle.SINGLE,size:12,color:'BBBBBB',space:8}},children:runs(b.runs)}));return;}
+    if(b.type==='li'){
+      if(b.checked!==undefined){paras.push(new D.Paragraph({indent:{left:360*(b.level+1)},children:[new D.TextRun((b.checked?'☑':'☐')+' '),...runs(b.runs)]}));return;}
+      if(b.ordered){paras.push(new D.Paragraph({numbering:{reference:'note-numbers',level:Math.min(b.level,8)},children:runs(b.runs)}));return;}
+      paras.push(new D.Paragraph({bullet:{level:Math.min(b.level,8)},children:runs(b.runs)}));return;
+    }
+    paras.push(new D.Paragraph({children:runs(b.runs)}));
+  });
+  const doc=new D.Document({
+    creator:'Progrex',title,
+    numbering:{config:[{reference:'note-numbers',levels:Array.from({length:9},(_,l)=>({level:l,format:D.LevelFormat.DECIMAL,text:`%${l+1}.`,alignment:D.AlignmentType.START,style:{paragraph:{indent:{left:720*(l+1),hanging:360}}}}))}]},
+    sections:[{children:paras}],
+  });
+  return D.Packer.toBlob(doc);
+}
+
+// Simple text-layout PDF (built-in fonts cover Latin text; other scripts may not render)
+function pdfSafe(t){return t.replace(/[‘’]/g,"'").replace(/[“”]/g,'"').replace(/[–—]/g,'-').replace(/…/g,'...').replace(/[^\x09\x0a\x0d\x20-\x7e -ÿ•]/g,'?');}
+function blocksToPdf(blocks,title){
+  const {jsPDF}=window.jspdf;const pdf=new jsPDF({unit:'pt',format:'letter'});
+  const W=pdf.internal.pageSize.getWidth(),H=pdf.internal.pageSize.getHeight(),M=56;let y=M;
+  const style=r=>r.b&&r.i?'bolditalic':r.b?'bold':r.i?'italic':'normal';
+  const newPageIfNeeded=h=>{if(y+h>H-M){pdf.addPage();y=M;}};
+  // Lay out runs as words, wrapping at the right margin
+  const writeRuns=(runs,size,x0,opts={})=>{
+    const lh=size*1.4;let x=x0;newPageIfNeeded(lh);
+    runs.forEach(r=>{
+      pdf.setFont('helvetica',opts.bold?'bold':style(r));pdf.setFontSize(size);
+      pdf.setTextColor(r.href?'#1d4ed8':(opts.color||'#111111'));
+      pdfSafe(r.text).split(/(\s+)/).forEach(tok=>{
+        if(!tok)return;const isSpace=/^\s+$/.test(tok);const w=pdf.getTextWidth(isSpace?' ':tok);
+        if(isSpace){if(x>x0)x+=w;return;}
+        if(x+w>W-M&&x>x0){y+=lh;x=x0;newPageIfNeeded(lh);}
+        pdf.text(tok,x,y+size);
+        if(r.u||r.href){pdf.setDrawColor(r.href?'#1d4ed8':'#111111');pdf.line(x,y+size+1.5,x+w,y+size+1.5);}
+        if(r.s){pdf.setDrawColor('#111111');pdf.line(x,y+size*0.68,x+w,y+size*0.68);}
+        if(r.href)pdf.link(x,y,w,size*1.2,{url:r.href});
+        x+=w;
+      });
+    });
+    y+=lh;
+  };
+  writeRuns([{text:title,b:true}],20,M,{bold:true});y+=6;
+  blocks.forEach(b=>{
+    if(b.type==='hr'){newPageIfNeeded(14);pdf.setDrawColor('#bbbbbb');pdf.line(M,y+6,W-M,y+6);y+=14;return;}
+    if(b.type==='h1'||b.type==='h2'||b.type==='h3'){const sz={h1:17,h2:14.5,h3:12.5}[b.type];y+=6;writeRuns(b.runs,sz,M,{bold:true});y+=2;return;}
+    if(b.type==='quote'){const top=y;writeRuns(b.runs,11,M+16,{color:'#444444'});pdf.setDrawColor('#bbbbbb');pdf.setLineWidth(2);pdf.line(M+4,top+2,M+4,y-4);pdf.setLineWidth(1);y+=4;return;}
+    if(b.type==='li'){
+      const x0=M+18*(b.level+1);const marker=b.checked!==undefined?(b.checked?'[x]':'[ ]'):b.ordered?`${b.index}.`:'•';
+      newPageIfNeeded(15);pdf.setFont('helvetica','normal');pdf.setFontSize(11);pdf.setTextColor('#111111');
+      pdf.text(marker,x0-pdf.getTextWidth(marker)-6,y+11);
+      writeRuns(b.runs.length?b.runs:[{text:' '}],11,x0);return;
+    }
+    writeRuns(b.runs,11,M);y+=5;
+  });
+  return pdf.output('blob');
 }
 
 // ── JOURNAL ───────────────────────────────────────────────────────────────────

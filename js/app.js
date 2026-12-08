@@ -361,7 +361,8 @@ function removeGoal(id){
 }
 
 function saveSubtask(goalId, subtask){
-  S.goals=S.goals.map(g=>g.id===goalId?{...g,subtasks:[...(g.subtasks||[]).filter(s=>s.id!==subtask.id),subtask]}:g);
+  // Replace in place so a renamed or ticked step keeps its position
+  S.goals=S.goals.map(g=>{if(g.id!==goalId)return g;const list=g.subtasks||[];const i=list.findIndex(s=>s.id===subtask.id);return {...g,subtasks:i>=0?list.map(s=>s.id===subtask.id?subtask:s):[...list,subtask]};});
   saveLocal();
   if (S.userId) dbSaveSubtask(subtask, goalId, S.userId);
 }
