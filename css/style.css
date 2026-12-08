@@ -501,6 +501,7 @@ nav{display:flex;align-items:center;justify-content:space-between;padding:12px 2
   font-weight:500;
 }
 .auth-link:hover{text-decoration:underline;}
+.auth-forgot-row{text-align:right;margin:-6px 0 14px;font-size:12.5px;}
 
 .auth-error{
   font-size:12px;

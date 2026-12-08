@@ -64,6 +64,9 @@ const ICON={
   repeat:'<svg width="11" height="11" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 7a5 5 0 0 1 8.6-3.4L13 5M13 2v3h-3M13 9a5 5 0 0 1-8.6 3.4L3 11m0 3v-3h3" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   list:'<svg width="11" height="11" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4.5l1.2 1.2L6 3.4M2.5 10.5l1.2 1.2L6 9.4M8.5 5h5M8.5 11h5" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   cal:'<svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="3" width="12" height="11" rx="2" stroke="currentColor" stroke-width="1.4" fill="none"/><path d="M2 6.5h12M5.5 1.5v3M10.5 1.5v3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>',
+  clock:'<svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6" stroke="currentColor" stroke-width="1.4" fill="none"/><path d="M8 4.5V8l2.3 1.6" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  tag:'<svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 2.5h5.5L14 9l-5 5-6.5-6.5V2.5z" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linejoin="round"/><circle cx="5" cy="5.5" r="1" fill="currentColor"/></svg>',
+  trash:'<svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4.5h11M6 4.5V3h4v1.5M4 4.5l.7 9h6.6l.7-9" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>',
 };
 
 // ── TASK HTML ─────────────────────────────────────────────────────────────────
@@ -95,7 +98,7 @@ function taskHTML(t,k,isOD=false){
   </div>`;
 }
 
-function rerenderTaskViews(){renderTasksWidget();renderCalWidget();}
+function rerenderTaskViews(){renderTasksWidget();renderCalWidget();if(document.getElementById('cal-popout-modal')?.classList.contains('open'))renderCalPopout();}
 
 function bindTaskEvents(el,currentKey){
   el.querySelectorAll('.task-item[data-id]').forEach(item=>{
@@ -371,27 +374,29 @@ function renderTaskModal(){
       <button class="tm-close" id="tm-close" aria-label="Close">&#10005;</button>
     </div>
     ${repeatText(t)?`<div class="tm-repeat">${ICON.repeat} ${esc(repeatText(t))}</div>`:''}
-    <div class="tm-grid">
-      <label class="composer-field"><span class="add-label">Date</span><input class="inp" type="date" id="tm-date" value="${esc(_tm.date)}"/></label>
-      <label class="composer-field"><span class="add-label">Time</span><select class="inp" id="tm-time">${timeOpts(d.time||'')}</select></label>
-      <div class="composer-field"><span class="add-label">Priority</span>
+    <div class="tm-props">
+      <label class="tm-prop"><span class="tm-prop-lbl">${ICON.cal}Date</span><input class="tm-prop-inp" type="date" id="tm-date" value="${esc(_tm.date)}"/></label>
+      <label class="tm-prop"><span class="tm-prop-lbl">${ICON.clock}Time</span><select class="tm-prop-inp" id="tm-time">${timeOpts(d.time||'')}</select></label>
+      <div class="tm-prop"><span class="tm-prop-lbl">${ICON.flag}Priority</span>
         <div class="seg" role="radiogroup" aria-label="Priority">${['low','medium','high'].map(p=>`<button type="button" class="seg-btn${d.priority===p?' on':''}" data-tmprio="${p}" role="radio" aria-checked="${d.priority===p}"><span class="seg-dot" style="background:${PRIORITY_META[p].color}"></span>${PRIORITY_META[p].label}</button>`).join('')}</div>
       </div>
-      <label class="composer-field"><span class="add-label">Category</span><select class="inp" id="tm-cat">${allCats().map(c=>`<option value="${esc(c.id)}"${d.cat===c.id?' selected':''}>${esc(c.label)}</option>`).join('')}</select></label>
+      <label class="tm-prop"><span class="tm-prop-lbl">${ICON.tag}Category</span><span class="tm-cat-wrap"><span class="seg-dot" id="tm-cat-dot" style="background:${catById(d.cat).color}"></span><select class="tm-prop-inp" id="tm-cat">${allCats().map(c=>`<option value="${esc(c.id)}"${d.cat===c.id?' selected':''}>${esc(c.label)}</option>`).join('')}</select></span></label>
     </div>
-    <label class="composer-field"><span class="add-label">Description</span><textarea class="inp tm-desc" id="tm-desc" rows="4" placeholder="Add details, links or notes">${esc(d.description||'')}</textarea></label>
-    <div class="composer-field">
-      <span class="add-label">Subtasks${subs.length?` · ${subDone}/${subs.length}`:''}</span>
+    <div class="tm-section">
+      <textarea class="tm-desc" id="tm-desc" rows="3" placeholder="Add a description, links or notes…" aria-label="Description">${esc(d.description||'')}</textarea>
+    </div>
+    <div class="tm-section">
+      <div class="tm-section-head"><span>Subtasks</span>${subs.length?`<span class="tm-section-count">${subDone} of ${subs.length} done</span>`:''}</div>
       ${subs.length?`<div class="sub-progress"><div style="width:${Math.round(subDone/subs.length*100)}%"></div></div>`:''}
       <div class="sub-list" id="tm-subs">${subsEditorHTML(subs)}</div>
-      <input class="inp sub-add" type="text" id="tm-sub-inp" placeholder="Add a subtask and press Enter"/>
+      <input class="sub-add tm-sub-add" type="text" id="tm-sub-inp" placeholder="+ Add a subtask" aria-label="New subtask"/>
     </div>
-    <label class="recur-toggle"><input type="checkbox" id="tm-automove"${d.autoMove?' checked':''}/> Move to the next day if not finished</label>
+    <label class="tm-switch"><input type="checkbox" id="tm-automove"${d.autoMove?' checked':''}/><span class="tm-switch-track" aria-hidden="true"></span><span>Move to the next day if not finished</span></label>
     <div class="tm-foot">
       ${_tm.confirmDelete?`<div class="tm-confirm" role="alert"><span>${isSeries?'Delete which tasks?':'Delete this task?'}</span>
         ${isSeries?`<button class="btn sm danger" id="tm-del-one">This one</button><button class="btn sm danger" id="tm-del-future">This and all future</button>`:`<button class="btn sm danger" id="tm-del-one">Delete</button>`}
         <button class="btn sm ghost" id="tm-del-cancel">Keep it</button></div>`
-      :`<button class="btn danger sm" id="tm-delete">Delete</button>
+      :`<button class="tm-del-link" id="tm-delete">${ICON.trash}Delete</button>
         <div class="tm-save">
           <button class="btn ghost" id="tm-cancel">Cancel</button>
           ${isSeries?`<button class="btn" id="tm-save-one">Save this one</button><button class="btn primary" id="tm-save-future">Save this and future</button>`:`<button class="btn primary" id="tm-save-one">Save</button>`}
@@ -405,6 +410,12 @@ function renderTaskModal(){
     _tm.draft.subtasks=readSubs(g('tm-subs'));_tm.date=g('tm-date').value||_tm.k;
   };
   body.querySelectorAll('input,select,textarea').forEach(i=>{i.addEventListener('input',syncDraft);i.addEventListener('change',syncDraft);});
+  const catSel=document.getElementById('tm-cat'),catDot=document.getElementById('tm-cat-dot');
+  catSel.addEventListener('change',()=>{catDot.style.background=catById(catSel.value).color;});
+  // Description grows with its text instead of showing a scrollbar
+  const desc=document.getElementById('tm-desc');
+  const grow=()=>{desc.style.height='auto';desc.style.height=Math.min(desc.scrollHeight+2,320)+'px';};
+  desc.addEventListener('input',grow);setTimeout(grow,0);
   document.getElementById('tm-close').onclick=closeTaskModal;
   document.getElementById('tm-done').onclick=()=>{syncDraft();_tm.draft.done=!_tm.draft.done;renderTaskModal();};
   body.querySelectorAll('[data-tmprio]').forEach(b=>{b.onclick=()=>{syncDraft();_tm.draft.priority=b.dataset.tmprio;renderTaskModal();};});
@@ -500,7 +511,8 @@ function renderCalWidget(){
   }
   el.querySelector('#cal-prev').onclick=()=>{if(S.calMonth===0){S.calMonth=11;S.calYear--;}else S.calMonth--;saveLocal();renderCalWidget();};
   el.querySelector('#cal-next').onclick=()=>{if(S.calMonth===11){S.calMonth=0;S.calYear++;}else S.calMonth++;saveLocal();renderCalWidget();};
-  el.querySelectorAll('.cal-day[data-key]').forEach(d=>{d.onclick=()=>{S.selectedKey=d.dataset.key;saveLocal();renderTasksWidget();renderCalWidget();};});
+  // Clicking a day opens it: that day's tasks, in time order, in the full calendar.
+  el.querySelectorAll('.cal-day[data-key]').forEach(d=>{d.onclick=()=>openCalPopDay(d.dataset.key);});
   el.querySelectorAll('.upcoming-item[data-key]').forEach(u=>{u.onclick=()=>{const[y,m,d]=u.dataset.key.split('-').map(Number);S.calYear=y;S.calMonth=m-1;S.selectedKey=u.dataset.key;saveLocal();renderTasksWidget();renderCalWidget();};});
 }
 
@@ -1206,13 +1218,14 @@ let _calPopAddKey=null,_calPopAddTime=null;
 
 function setupCalPopout(){
   document.getElementById('cal-popout-close')?.addEventListener('click',closeCalPopout);
-  document.getElementById('cal-pop-prev')?.addEventListener('click',()=>{if(_calPopView==='week'){calPopShiftWeek(-7);return;}if(_calPopMonth===0){_calPopMonth=11;_calPopYear--;}else _calPopMonth--;renderCalPopout();});
-  document.getElementById('cal-pop-next')?.addEventListener('click',()=>{if(_calPopView==='week'){calPopShiftWeek(7);return;}if(_calPopMonth===11){_calPopMonth=0;_calPopYear++;}else _calPopMonth++;renderCalPopout();});
-  document.getElementById('cal-pop-today')?.addEventListener('click',()=>{_calPopYear=new Date().getFullYear();_calPopMonth=new Date().getMonth();S.selectedKey=todayKey;saveLocal();renderCalPopout();});
-  document.getElementById('cal-pop-view-month')?.addEventListener('click',()=>{_calPopView='month';renderCalPopout();});
-  document.getElementById('cal-pop-view-week')?.addEventListener('click',()=>{_calPopView='week';renderCalPopout();});
+  document.getElementById('cal-pop-prev')?.addEventListener('click',()=>{if(_calPopView==='week'){calPopShiftWeek(-7);return;}if(_calPopView==='day'){calPopShiftWeek(-1);return;}if(_calPopMonth===0){_calPopMonth=11;_calPopYear--;}else _calPopMonth--;renderCalPopout();});
+  document.getElementById('cal-pop-next')?.addEventListener('click',()=>{if(_calPopView==='week'){calPopShiftWeek(7);return;}if(_calPopView==='day'){calPopShiftWeek(1);return;}if(_calPopMonth===11){_calPopMonth=0;_calPopYear++;}else _calPopMonth++;renderCalPopout();});
+  document.getElementById('cal-pop-today')?.addEventListener('click',()=>{_calPopYear=new Date().getFullYear();_calPopMonth=new Date().getMonth();S.selectedKey=todayKey;saveLocal();renderTasksWidget();renderCalWidget();renderCalPopout();});
+  document.getElementById('cal-pop-view-month')?.addEventListener('click',()=>{_calPopView='month';closeCalPopAdd();renderCalPopout();});
+  document.getElementById('cal-pop-view-week')?.addEventListener('click',()=>{_calPopView='week';closeCalPopAdd();renderCalPopout();});
+  document.getElementById('cal-pop-view-day')?.addEventListener('click',()=>{_calPopView='day';closeCalPopAdd();renderCalPopout();});
   document.getElementById('cal-popout-modal')?.addEventListener('click',e=>{if(e.target===document.getElementById('cal-popout-modal'))closeCalPopout();});
-  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&document.getElementById('cal-popout-modal')?.classList.contains('open')){if(_calPopAddKey)closeCalPopAdd();else closeCalPopout();}});
+  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&document.getElementById('cal-popout-modal')?.classList.contains('open')&&!document.getElementById('task-modal')?.classList.contains('open')&&!e.defaultPrevented){if(_calPopAddKey)closeCalPopAdd();else closeCalPopout();}});
 
   // Inline "add a task to this day" bar
   const inp=document.getElementById('cal-pop-add-inp');
@@ -1235,10 +1248,21 @@ function calPopShiftWeek(days){
   const[y,m,d]=(S.selectedKey||todayKey).split('-').map(Number);
   const nd=new Date(y,m-1,d+days);
   S.selectedKey=dateKey(nd);_calPopYear=nd.getFullYear();_calPopMonth=nd.getMonth();
-  saveLocal();renderCalPopout();
+  saveLocal();renderTasksWidget();renderCalWidget();renderCalPopout();
+  if(_calPopView==='day'&&_calPopAddKey)openCalPopAdd(S.selectedKey,null);
 }
 
-function openCalPopout(){
+// Opens the full calendar straight on one day's task list.
+function openCalPopDay(ck){
+  selectCalPopDay(ck);
+  if(!document.getElementById('cal-popout-modal')?.classList.contains('open'))openCalPopout('day');
+  else{_calPopView='day';closeCalPopAdd();renderCalPopout();}
+}
+
+// "Open full calendar" starts on the month; a clicked day starts on that day.
+function openCalPopout(view){
+  _calPopView=view||(_calPopView==='day'?'month':_calPopView);
+  closeCalPopAdd();
   _calPopYear=S.calYear;_calPopMonth=S.calMonth;
   const modal=document.getElementById('cal-popout-modal');if(!modal)return;
   modal.classList.toggle('sheet',isPhone());
@@ -1272,6 +1296,8 @@ function submitCalPopAdd(){
   if(!text||!_calPopAddKey)return;
   addTask(_calPopAddKey,text,_calPopAddTime,'none',[],false);
   inp.value='';
+  // Show where it went: the day's list, not a crowded month cell
+  if(_calPopView==='month'){selectCalPopDay(_calPopAddKey);_calPopView='day';}
   renderCalPopout();renderTasksWidget();renderCalWidget();
   inp.focus();
 }
@@ -1282,7 +1308,53 @@ function renderCalPopout(){
   if(lbl)lbl.textContent=MONTHS[_calPopMonth]+' '+_calPopYear;
   document.getElementById('cal-pop-view-month')?.classList.toggle('primary',_calPopView==='month');
   document.getElementById('cal-pop-view-week')?.classList.toggle('primary',_calPopView==='week');
-  if(_calPopView==='month')renderCalPopMonth();else renderCalPopWeek();
+  document.getElementById('cal-pop-view-day')?.classList.toggle('primary',_calPopView==='day');
+  if(_calPopView==='month')renderCalPopMonth();else if(_calPopView==='week')renderCalPopWeek();else renderCalPopDay();
+}
+
+// Day view: every task on the selected day, in time order. Timed tasks first
+// (earliest at the top), then "Anytime" tasks in the order they were added.
+function calPopDayOrder(list){
+  const timed=list.map((t,i)=>({t,i})).filter(x=>x.t.time).sort((a,b)=>a.t.time.localeCompare(b.t.time)||a.i-b.i).map(x=>x.t);
+  return{timed,anytime:list.filter(t=>!t.time)};
+}
+function calPopDayRow(ck,t){
+  const c=taskColor(t),od=isOverdue(ck,t),pm=PRIORITY_META[t.priority]||PRIORITY_META.medium;
+  const subs=t.subtasks||[],sd=subs.filter(s=>s.done).length,cat=catById(t.cat);
+  const meta=[
+    t.priority!=='medium'?`<span class="prio-flag" style="color:${pm.color}">${pm.label}</span>`:'',
+    t.cat&&t.cat!=='none'?`<span class="day-meta-cat"><span class="seg-dot" style="background:${cat.color}"></span>${esc(cat.label)}</span>`:'',
+    subs.length?`<span class="task-sub-count${sd===subs.length?' all':''}">${sd}/${subs.length} subtasks</span>`:'',
+    repeatText(t)?`<span class="task-icon-lbl">${ICON.repeat} ${esc(repeatText(t))}</span>`:'',
+    od?`<span class="day-meta-overdue">Overdue</span>`:'',
+  ].filter(Boolean).join('');
+  return`<div class="day-task${t.done?' done':''}" data-key="${ck}" data-id="${t.id}" tabindex="0" role="button" aria-label="${esc(t.text)}${t.time?', '+fmtTime12(t.time):''}">
+    <span class="day-task-time">${t.time?fmtTime12(t.time):''}</span>
+    <span class="day-task-bar" style="background:${c}"></span>
+    <button class="task-check${t.done?' on':''}" data-check aria-label="${t.done?'Mark not done':'Mark done'}">${t.done?'<svg width="10" height="10" viewBox="0 0 12 12"><polyline points="1,6 4,10 11,2" fill="none" stroke="var(--success)" stroke-width="2" stroke-linecap="round"/></svg>':''}</button>
+    <span class="day-task-main"><span class="day-task-name">${esc(t.text)}</span>${meta?`<span class="day-task-meta">${meta}</span>`:''}${t.description?`<span class="day-task-desc">${esc(t.description.length>140?t.description.slice(0,140)+'…':t.description)}</span>`:''}</span>
+  </div>`;
+}
+function renderCalPopDay(){
+  const body=document.getElementById('cal-pop-body');if(!body)return;
+  const ck=S.selectedKey||todayKey,f=fmtKey(ck),list=getTasks(ck);
+  const lbl=document.getElementById('cal-pop-month-lbl');if(lbl)lbl.textContent=f.short+(f.sub?` · ${f.sub}`:'');
+  const done=list.filter(t=>t.done).length,{timed,anytime}=calPopDayOrder(list);
+  let html=`<div class="day-view"><div class="day-view-head"><div><div class="day-view-title">${esc(f.big)}</div>
+    <div class="day-view-sub">${list.length?`${list.length} task${list.length>1?'s':''} · ${done} done`:'Nothing planned yet'}</div></div>
+    <button class="btn primary" id="day-view-add">+ Add task</button></div>
+    ${list.length?`<div class="sub-progress day-progress"><div style="width:${Math.round(done/list.length*100)}%"></div></div>`:''}`;
+  if(timed.length)html+=`<div class="day-section">Scheduled</div>${timed.map(t=>calPopDayRow(ck,t)).join('')}`;
+  if(anytime.length)html+=`<div class="day-section">Anytime</div>${anytime.map(t=>calPopDayRow(ck,t)).join('')}`;
+  if(!list.length)html+=`<div class="empty">No tasks on this day. Click “+ Add task” to plan one.</div>`;
+  html+='</div>';body.innerHTML=html;
+  document.getElementById('day-view-add').onclick=()=>openCalPopAdd(ck,null);
+  body.querySelectorAll('.day-task[data-id]').forEach(row=>{
+    const toggle=()=>{toggleTask(row.dataset.key,row.dataset.id);rerenderTaskViews();};
+    row.querySelector('[data-check]').onclick=e=>{e.stopPropagation();toggle();};
+    row.onclick=()=>openTaskModal(row.dataset.key,row.dataset.id);
+    row.onkeydown=e=>{if(e.target!==row)return;if(e.key==='Enter'){e.preventDefault();openTaskModal(row.dataset.key,row.dataset.id);}else if(e.key===' '){e.preventDefault();toggle();}};
+  });
 }
 
 function selectCalPopDay(ck){
@@ -1300,7 +1372,9 @@ function renderCalPopMonth(){
   const trail=42-fdow-dim;for(let d=1;d<=trail;d++){html+=calPopCell(dateKey(new Date(_calPopYear,_calPopMonth+1,d)),d,true);}
   html+='</div>';body.innerHTML=html;
   body.querySelectorAll('.cal-pop-task-pill').forEach(pill=>{pill.onclick=e=>{e.stopPropagation();toggleTask(pill.dataset.key,pill.dataset.id);renderCalPopout();renderTasksWidget();renderCalWidget();};});
-  body.querySelectorAll('.cal-pop-cell[data-key]').forEach(cell=>{cell.onclick=()=>{selectCalPopDay(cell.dataset.key);renderCalPopout();openCalPopAdd(cell.dataset.key,null);};});
+  // Click a day to open its full task list; the "+" adds straight to that day.
+  body.querySelectorAll('.cal-pop-add-hint[data-add]').forEach(b=>{b.onclick=e=>{e.stopPropagation();selectCalPopDay(b.dataset.add);renderCalPopout();openCalPopAdd(b.dataset.add,null);};});
+  body.querySelectorAll('.cal-pop-cell[data-key]').forEach(cell=>{cell.onclick=()=>openCalPopDay(cell.dataset.key);});
 }
 
 function calPopCell(ck,d,other){
@@ -1308,7 +1382,7 @@ function calPopCell(ck,d,other){
   const show=tasks.slice(0,3),more=tasks.length-show.length;
   let pills=show.map(t=>{const c=taskColor(t);return`<div class="cal-pop-task-pill${t.done?' done-pill':''}" style="background:${c}22;color:${c};border-left:3px solid ${c}" data-key="${ck}" data-id="${t.id}" title="${esc(t.text)}">${t.time?`<span class="cal-pop-pill-time">${fmtTime12(t.time)}</span> `:''}${esc(t.text)}</div>`;}).join('');
   if(more>0)pills+=`<div class="cal-pop-more">+${more} more</div>`;
-  return`<div class="cal-pop-cell${other?' other-month':''}${isToday?' is-today':''}${isSel?' selected':''}" data-key="${ck}"><div class="cal-pop-date"><span>${d}</span><span class="cal-pop-add-hint" aria-hidden="true">+</span></div>${pills}</div>`;
+  return`<div class="cal-pop-cell${other?' other-month':''}${isToday?' is-today':''}${isSel?' selected':''}" data-key="${ck}"><div class="cal-pop-date"><span>${d}</span><button class="cal-pop-add-hint" data-add="${ck}" aria-label="Add a task to ${fmtKey(ck).short}" title="Add a task">+</button></div>${pills}</div>`;
 }
 
 function renderCalPopWeek(){
@@ -1333,7 +1407,7 @@ function renderCalPopWeek(){
   }
   html+='</div>';body.innerHTML=html;
   body.querySelectorAll('.cal-pop-hour-task').forEach(p=>{p.onclick=e=>{e.stopPropagation();toggleTask(p.dataset.key,p.dataset.id);renderCalPopout();renderTasksWidget();renderCalWidget();};});
-  body.querySelectorAll('.cal-pop-week-header[data-key]').forEach(hd=>{hd.onclick=()=>{selectCalPopDay(hd.dataset.key);renderCalPopout();openCalPopAdd(hd.dataset.key,null);};});
+  body.querySelectorAll('.cal-pop-week-header[data-key]').forEach(hd=>{hd.onclick=()=>openCalPopDay(hd.dataset.key);});
   body.querySelectorAll('.cal-pop-hour-cell[data-key]').forEach(c=>{c.onclick=()=>{openCalPopAdd(c.dataset.key,`${pad(Number(c.dataset.hour))}:00`);};});
 }
 
