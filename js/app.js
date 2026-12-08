@@ -556,6 +556,7 @@ function initApp(){
   renderTasksWidget();
   renderCalWidget();
   renderGoalsWidget();
+  if (typeof loadGroups === 'function') loadGroups();
   // Bind page-level listeners once, however many times initApp runs
   if (!_eventsBound) {
     _eventsBound = true;
@@ -587,6 +588,7 @@ function switchPage(page){
   document.getElementById('page-'+page)?.classList.add('active');
   if(page==='notes')renderNotes();
   if(page==='journal')renderJournal();
+  if(page==='groups'&&typeof renderGroupsPage==='function')renderGroupsPage();
 }
 
 // ── BOOT ──────────────────────────────────────────────────────────────────────

@@ -247,6 +247,7 @@ function renderTasksWidget(){
         <label class="sort-lbl">Sort <select class="inp sm" id="task-sort" aria-label="Sort tasks"><option value="default"${sortMode==='default'?' selected':''}>Added</option><option value="priority"${sortMode==='priority'?' selected':''}>Priority</option><option value="time"${sortMode==='time'?' selected':''}>Time</option></select></label>
       </div>
       <div class="task-list">${filtered.length===0?`<div class="empty">${total===0?'No tasks yet. Add one above.':'Nothing matches these filters'}</div>`:filtered.map(t=>taskHTML(t,k)).join('')}</div>
+      ${typeof groupTasksSectionHTML==='function'?groupTasksSectionHTML(k):''}
       ${overDays.length?`<div class="overdue-section">
         <div class="overdue-head"><div class="section-label">Overdue · ${overCount}</div><button class="btn sm" id="od-all">Move all to today</button></div>
         ${overDays.map(o=>{const{short}=fmtKey(o.key);return`<div class="overdue-date">${short}</div>${o.tasks.map(t=>taskHTML(t,o.key,true)).join('')}`;}).join('')}
@@ -262,6 +263,7 @@ function renderTasksWidget(){
   const sortSel=el.querySelector('#task-sort');if(sortSel)sortSel.onchange=()=>{S.taskSort=sortSel.value;saveLocal();renderTasksWidget();};
   const odAll=el.querySelector('#od-all');if(odAll)odAll.onclick=()=>{moveAllOverdueToToday();rerenderTaskViews();};
   bindTaskEvents(el,k);
+  if(typeof bindGroupTaskRows==='function')bindGroupTaskRows(el.querySelector('#group-tasks-section'));
   setupTaskSearch(el,searchWasOpen);
 }
 
@@ -1346,8 +1348,11 @@ function renderCalPopDay(){
     ${list.length?`<div class="sub-progress day-progress"><div style="width:${Math.round(done/list.length*100)}%"></div></div>`:''}`;
   if(timed.length)html+=`<div class="day-section">Scheduled</div>${timed.map(t=>calPopDayRow(ck,t)).join('')}`;
   if(anytime.length)html+=`<div class="day-section">Anytime</div>${anytime.map(t=>calPopDayRow(ck,t)).join('')}`;
-  if(!list.length)html+=`<div class="empty">No tasks on this day. Click “+ Add task” to plan one.</div>`;
+  const gList=typeof groupTasksForDay==='function'?groupTasksForDay(ck):[];
+  if(gList.length)html+=`<div class="day-section">Group tasks</div><div class="day-group-tasks">${gList.map(groupTaskRowHTML).join('')}</div>`;
+  if(!list.length&&!gList.length)html+=`<div class="empty">No tasks on this day. Click “+ Add task” to plan one.</div>`;
   html+='</div>';body.innerHTML=html;
+  if(gList.length)bindGroupTaskRows(body.querySelector('.day-group-tasks'));
   document.getElementById('day-view-add').onclick=()=>openCalPopAdd(ck,null);
   body.querySelectorAll('.day-task[data-id]').forEach(row=>{
     const toggle=()=>{toggleTask(row.dataset.key,row.dataset.id);rerenderTaskViews();};
