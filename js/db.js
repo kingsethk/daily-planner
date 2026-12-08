@@ -188,10 +188,64 @@ async function getUser() {
 }
 
 // ── LOCAL CACHE ───────────────────────────────────────────────────────────────
+// Kept small on purpose:
+//  - Goals, notes, journal and categories live only inside progrex_state
+//    (saveLocal writes it), not in a second copy under their own keys.
+//  - Tasks are stored without default values or empty days, and finished
+//    tasks older than LOCAL_DONE_DAYS stay in the cloud only.
+const STATE_CACHED = ['goals', 'notes', 'noteGroups', 'journal', 'customCats'];
+const LOCAL_DONE_DAYS = 60;
+const TASK_DEFAULTS = { done: false, time: null, cat: 'none', priority: 'medium', description: '',
+  autoMove: false, seriesId: null, recurFreq: null, seriesUntil: null };
+const TASK_LIST_FIELDS = ['subtasks', 'recurDays'];
+
+function compactTasks(map) {
+  const out = {};
+  const d = new Date(); d.setDate(d.getDate() - LOCAL_DONE_DAYS);
+  const cutoff = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  Object.keys(map || {}).forEach(k => {
+    const list = (map[k] || []).filter(t => t && !(t.done && k < cutoff)).map(t => {
+      const c = {};
+      Object.keys(t).forEach(f => {
+        const v = t[f];
+        if (f in TASK_DEFAULTS && v === TASK_DEFAULTS[f]) return;
+        if (TASK_LIST_FIELDS.includes(f) && Array.isArray(v) && !v.length) return;
+        if (v === undefined) return;
+        c[f] = v;
+      });
+      return c;
+    });
+    if (list.length) out[k] = list;
+  });
+  return out;
+}
+function expandTasks(map) {
+  if (!map) return null;
+  const out = {};
+  Object.keys(map).forEach(k => {
+    out[k] = (map[k] || []).map(t => ({ ...TASK_DEFAULTS, subtasks: [], recurDays: [], ...t }));
+  });
+  return out;
+}
+function readLocalState() {
+  try { return JSON.parse(localStorage.getItem('progrex_state') || 'null'); } catch(e) { return null; }
+}
+
 const LS = {
-  get: (k) => { try { return JSON.parse(localStorage.getItem('progrex_' + k) || 'null'); } catch(e) { return null; } },
-  set: (k, v) => { try { localStorage.setItem('progrex_' + k, JSON.stringify(v)); } catch(e) {} },
+  get: (k) => {
+    if (STATE_CACHED.includes(k)) { const st = readLocalState(); return st && st[k] !== undefined ? st[k] : null; }
+    try {
+      const v = JSON.parse(localStorage.getItem('progrex_' + k) || 'null');
+      return k === 'tasks' ? expandTasks(v) : v;
+    } catch(e) { return null; }
+  },
+  set: (k, v) => {
+    if (STATE_CACHED.includes(k)) return; // saveLocal() stores these in progrex_state
+    try { localStorage.setItem('progrex_' + k, JSON.stringify(k === 'tasks' ? compactTasks(v) : v)); } catch(e) {}
+  },
 };
+// Remove the duplicate copies older versions kept.
+try { STATE_CACHED.forEach(k => localStorage.removeItem('progrex_' + k)); } catch(e) {}
 
 // ── TASKS ─────────────────────────────────────────────────────────────────────
 const PRIORITIES = ['high', 'medium', 'low'];

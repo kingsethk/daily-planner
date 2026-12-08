@@ -40,11 +40,29 @@ let S = defaultState();
 
 // ── SAVE ──────────────────────────────────────────────────────────────────────
 // Saves to localStorage immediately, then syncs to Supabase
+// Tasks are stored once, compactly, under progrex_tasks (see LS in db.js);
+// everything else in one progrex_state entry. Open-dialog ids are not saved.
+const UNSAVED_STATE_KEYS = ['tasks', 'editingId', 'editingGoalId'];
 function saveLocal() {
-  try { localStorage.setItem('progrex_state', JSON.stringify(S)); } catch(e) {}
+  try {
+    const st = {};
+    Object.keys(S).forEach(k => { if (!UNSAVED_STATE_KEYS.includes(k)) st[k] = S[k]; });
+    localStorage.setItem('progrex_state', JSON.stringify(st));
+  } catch(e) {}
   // Keep the offline task snapshot (read by dbLoadTasks when offline) current,
   // so a reload while offline never brings back tasks that were moved/deleted.
-  if (S.userId) LS.set('tasks', S.tasks);
+  LS.set('tasks', S.tasks);
+}
+// Restores the saved copy (offline start). Older versions kept tasks inside
+// progrex_state; those are used only if there's no progrex_tasks yet.
+function loadLocalState() {
+  const st = readLocalState();
+  if (!st) return false;
+  UNSAVED_STATE_KEYS.forEach(k => { if (k !== 'tasks') delete st[k]; });
+  const tasks = LS.get('tasks');
+  if (tasks) st.tasks = tasks;
+  Object.assign(S, st);
+  return true;
 }
 
 // ── ON USER SIGNED IN ─────────────────────────────────────────────────────────
@@ -84,8 +102,7 @@ async function loadUserAndStart(user) {
     showSyncStatus(failedCount() ? syncStatusText() : 'Data loaded ✓');
   } catch(e) {
     // Fallback to local data
-    const local = localStorage.getItem('progrex_state');
-    if (local) { try { Object.assign(S, JSON.parse(local)); } catch(e2) {} }
+    loadLocalState();
     showSyncStatus('Offline — using local data');
   }
 
@@ -586,10 +603,7 @@ async function boot(){
       showApp(); // temporary, auth state change will fire
     } else {
       // Try local data for offline use
-      const local = localStorage.getItem('progrex_state');
-      if (local) {
-        try { Object.assign(S, JSON.parse(local)); } catch(e) {}
-      }
+      loadLocalState();
       showAuthScreen();
     }
   }

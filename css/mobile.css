@@ -26,7 +26,8 @@ button.cal-month-lbl:focus-visible,.cal-pullup:focus-visible,.bnav-tab:focus-vis
 .cal-pop-add-lbl{font-size:13px;font-weight:600;color:var(--work);white-space:nowrap;}
 .cal-pop-add .inp{flex:1;min-width:0;background:var(--bg2);}
 .cal-pop-add-hint{opacity:0;font-size:14px;color:var(--work);font-weight:600;transition:opacity 0.1s;}
-.cal-pop-cell:hover .cal-pop-add-hint{opacity:1;}
+.cal-pop-cell:hover .cal-pop-add-hint,.cal-pop-add-hint:focus-visible{opacity:1;}
+@media (hover:none){.cal-pop-add-hint{display:none;}}
 .cal-pop-task-pill{border-radius:4px;}
 .cal-pop-pill-time{font-weight:600;opacity:0.8;}
 button.cal-pop-week-header{font-family:inherit;cursor:pointer;border-top:none;border-left:none;}
@@ -86,6 +87,9 @@ button.cal-pop-week-header:hover{color:var(--text);}
   .modal-backdrop{align-items:stretch;}
   .modal{width:100% !important;max-width:100% !important;min-height:100%;border-radius:0;padding:20px max(16px,env(safe-area-inset-left)) calc(20px + env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-right));overflow-y:auto;}
   .settings-panel{width:100% !important;border-left:none;}
+  /* ...except the task window, which is a bottom sheet sized to its content */
+  #task-modal{align-items:flex-end;}
+  #task-modal .modal.task-modal{min-height:0;max-height:92vh;max-height:92dvh;border-radius:18px 18px 0 0;padding-top:18px;}
 
   /* Full calendar becomes a slide-up sheet */
   #cal-popout-modal.sheet{align-items:flex-end !important;}

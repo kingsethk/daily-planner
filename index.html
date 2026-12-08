@@ -47,6 +47,7 @@
           <div class="auth-label">Password</div>
           <input class="auth-inp" type="password" id="auth-pass" placeholder="Your password" autocomplete="current-password"/>
         </div>
+        <div class="auth-forgot-row"><button class="auth-link" id="go-forgot" type="button">Forgot password?</button></div>
         <button class="auth-btn" id="auth-login-btn">Sign In</button>
         <div class="auth-divider"><span>or continue with</span></div>
         <button class="auth-btn-outline" id="go-magic">&#9993; Send me a magic link</button>
@@ -86,6 +87,18 @@
           <button class="auth-link" id="go-login-2">Back to sign in</button>
           &nbsp;&middot;&nbsp;
           <button class="auth-link" id="go-magic-2" style="display:none;">Use password instead</button>
+        </div>
+      </div>
+
+      <!-- Forgot Password: request a reset email -->
+      <div id="auth-forgot-form" style="display:none;">
+        <div class="auth-field">
+          <div class="auth-label">Email address</div>
+          <input class="auth-inp" type="email" id="auth-email-forgot" placeholder="you@example.com" autocomplete="email"/>
+        </div>
+        <button class="auth-btn" id="auth-forgot-btn">Send Reset Link</button>
+        <div class="auth-footer-links">
+          <button class="auth-link" id="go-login-3" type="button">Back to sign in</button>
         </div>
       </div>
 
@@ -246,6 +259,7 @@
         <div class="cal-pop-views" style="margin-left:auto;display:flex;gap:8px;">
           <button class="btn" id="cal-pop-view-month">Month</button>
           <button class="btn" id="cal-pop-view-week">Week</button>
+          <button class="btn" id="cal-pop-view-day">Day</button>
           <button class="btn ghost" id="cal-popout-close" aria-label="Close">&#10005;<span class="cal-pop-btn-word"> Close</span></button>
         </div>
       </div>

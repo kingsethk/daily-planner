@@ -124,6 +124,7 @@ function setAuthMode(mode) {
     signup: document.getElementById('auth-signup-form'),
     magic:  document.getElementById('auth-magic-form'),
     reset:  document.getElementById('auth-reset-form'),
+    forgot: document.getElementById('auth-forgot-form'),
   };
   Object.values(forms).forEach(f => { if (f) f.style.display = 'none'; });
   authError('');
@@ -134,6 +135,7 @@ function setAuthMode(mode) {
     signup: ['Create account',  'Start organizing your life with Progrex'],
     magic:  ['Magic link',      'Get a login link sent to your email — no password needed'],
     reset:  ['New password',    'Choose a new password for your account'],
+    forgot: ['Reset password',  "Enter your email and we'll send you a link to choose a new password"],
   };
   const [title, subtitle] = titles[mode] || ['Progrex', ''];
   const t = document.getElementById('auth-title');
@@ -245,7 +247,34 @@ function setupAuthListeners() {
     }
   });
 
+  // ── FORGOT PASSWORD ──
+  // Supabase emails a link back to this page; opening it fires
+  // PASSWORD_RECOVERY, which shows the "New password" form above.
+  document.getElementById('auth-forgot-btn')?.addEventListener('click', async () => {
+    const email = document.getElementById('auth-email-forgot')?.value.trim();
+    if (!email || !email.includes('@')) return authError('Please enter the email address you signed up with.');
+    setLoading('auth-forgot-btn', true, 'Send Reset Link');
+    let error = null;
+    try {
+      ({ error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: window.location.origin + window.location.pathname }));
+    } catch (e) { error = e; }
+    setLoading('auth-forgot-btn', false, 'Send Reset Link');
+    if (error) return authError(friendlyError(error.message));
+    // Same message whether or not the account exists, so emails can't be probed.
+    authSuccess('If an account exists for that email, a reset link is on its way. Check your inbox (and spam).');
+  });
+  document.getElementById('auth-email-forgot')?.addEventListener('keydown', e => {
+    if (e.key === 'Enter') document.getElementById('auth-forgot-btn')?.click();
+  });
+
   // ── MODE SWITCHERS ──
+  document.getElementById('go-forgot')?.addEventListener('click', () => {
+    const typed = document.getElementById('auth-email')?.value.trim();
+    setAuthMode('forgot');
+    const f = document.getElementById('auth-email-forgot');
+    if (f && typed) f.value = typed;
+  });
+  document.getElementById('go-login-3')?.addEventListener('click', () => setAuthMode('login'));
   document.getElementById('go-signup')?.addEventListener('click',  () => setAuthMode('signup'));
   document.getElementById('go-login')?.addEventListener('click',   () => setAuthMode('login'));
   document.getElementById('go-magic')?.addEventListener('click',   () => setAuthMode('magic'));
