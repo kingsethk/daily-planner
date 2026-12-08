@@ -28,6 +28,8 @@ function defaultState(){
     goals:[],journal:{},journalDate:todayKey,
     editingId:null,editingGoalId:null,customCats:[],
     userId: null,
+    // Per-device notification settings (see js/notify.js)
+    notifPrefs:{enabled:false,taskReminders:true,leadMin:10,startOfDay:true,startTime:'08:00',endOfDay:true,endTime:'21:00'},
     widgets:{
       tasks:{x:0,y:0,w:520,h:null,collapsed:false},
       calendar:{x:540,y:0,w:320,h:null,collapsed:false},
@@ -556,6 +558,7 @@ function initApp(){
   renderTasksWidget();
   renderCalWidget();
   renderGoalsWidget();
+  if (typeof startNotifications === 'function') startNotifications();
   // Bind page-level listeners once, however many times initApp runs
   if (!_eventsBound) {
     _eventsBound = true;
