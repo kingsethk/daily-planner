@@ -411,7 +411,10 @@ function renderTaskModal(){
   bindSubsEditor(document.getElementById('tm-subs'),document.getElementById('tm-sub-inp'),()=>_tm.draft.subtasks,l=>{_tm.draft.subtasks=l;});
   const save=scope=>{
     syncDraft();const d2=_tm.draft;if(!d2.text.trim()){document.getElementById('tm-title').focus();return;}
-    const before=findTask(_tm.k,_tm.id);const changes={};
+    const before=findTask(_tm.k,_tm.id);
+    // Task deleted elsewhere (another tab/device, or a refresh) while the dialog was open
+    if(!before){closeTaskModal();return;}
+    const changes={};
     ['text','time','cat','priority','description','autoMove','done'].forEach(f=>{const v=f==='text'||f==='description'?String(d2[f]).trim():d2[f];if(JSON.stringify(v)!==JSON.stringify(before[f]))changes[f]=v;});
     if(JSON.stringify(d2.subtasks)!==JSON.stringify(before.subtasks||[]))changes.subtasks=d2.subtasks;
     if(Object.keys(changes).length)updateTask(_tm.k,_tm.id,changes,scope);
@@ -1089,12 +1092,16 @@ function blocksToMarkdown(blocks,title){
 }
 
 const _scriptLoads={};
-function loadScriptOnce(src){
-  if(!_scriptLoads[src])_scriptLoads[src]=new Promise((res,rej)=>{const s=document.createElement('script');s.src=src;s.async=true;s.onload=()=>res();s.onerror=()=>{delete _scriptLoads[src];rej(new Error('Could not load '+src));};document.head.appendChild(s);});
+// integrity: Subresource Integrity hash — the browser refuses the file if the CDN
+// ever serves different bytes than the ones we checked.
+function loadScriptOnce(src,integrity){
+  if(!_scriptLoads[src])_scriptLoads[src]=new Promise((res,rej)=>{const s=document.createElement('script');s.src=src;s.async=true;if(integrity){s.integrity=integrity;s.crossOrigin='anonymous';}s.onload=()=>res();s.onerror=()=>{delete _scriptLoads[src];rej(new Error('Could not load '+src));};document.head.appendChild(s);});
   return _scriptLoads[src];
 }
 const DOCX_URL='https://cdn.jsdelivr.net/npm/docx@8.5.0/build/index.umd.js';
-const JSPDF_URL='https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js';
+const DOCX_SRI='sha384-4xaIisuLEy2lo2HkB2C4rEf7v8jbTb2kuogX6TkuEt9feTWKBSFSOzsqNNbV+sKh';
+const JSPDF_URL='https://cdnjs.cloudflare.com/ajax/libs/jspdf/3.0.4/jspdf.umd.min.js';
+const JSPDF_SRI='sha384-5D+9rOA7QhIVVlbglgjfeZ3vcuDz3a+TTrJbV3qiZqHpkTOTowdlTqQXF8E8pw/j';
 
 function exportFileName(title,ext){const base=(title||'Untitled').replace(/[\\/:*?"<>|\x00-\x1f]+/g,' ').replace(/\s+/g,' ').trim().slice(0,80)||'Untitled';return `${base}.${ext}`;}
 function downloadBlob(blob,name){const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000);}
@@ -1104,8 +1111,8 @@ async function exportActiveNote(kind){
   const title=n.title||'Untitled';const blocks=noteToBlocks(n.body||'');
   try{
     if(kind==='md'){downloadBlob(new Blob([blocksToMarkdown(blocks,title)],{type:'text/markdown;charset=utf-8'}),exportFileName(title,'md'));}
-    else if(kind==='docx'){showSyncStatus('Preparing Word file...');await loadScriptOnce(DOCX_URL);downloadBlob(await blocksToDocx(blocks,title),exportFileName(title,'docx'));}
-    else if(kind==='pdf'){showSyncStatus('Preparing PDF...');await loadScriptOnce(JSPDF_URL);downloadBlob(blocksToPdf(blocks,title),exportFileName(title,'pdf'));}
+    else if(kind==='docx'){showSyncStatus('Preparing Word file...');await loadScriptOnce(DOCX_URL,DOCX_SRI);downloadBlob(await blocksToDocx(blocks,title),exportFileName(title,'docx'));}
+    else if(kind==='pdf'){showSyncStatus('Preparing PDF...');await loadScriptOnce(JSPDF_URL,JSPDF_SRI);downloadBlob(blocksToPdf(blocks,title),exportFileName(title,'pdf'));}
     showSyncStatus('Exported ✓');
   }catch(err){console.error(err);showSyncStatus('Export failed — check your connection and try again');}
 }
@@ -1269,7 +1276,6 @@ function submitCalPopAdd(){
   inp.focus();
 }
 
-function fmtTime12(t){const[h,m]=t.split(':').map(Number);return `${h%12||12}:${pad(m)} ${h<12?'AM':'PM'}`;}
 
 function renderCalPopout(){
   const lbl=document.getElementById('cal-pop-month-lbl');

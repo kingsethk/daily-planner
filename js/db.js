@@ -53,12 +53,31 @@ function isUnknownColumnError(err) {
 }
 // Columns added by a migration that may not have been run yet. Upserts that
 // fail on them are retried without them, so saving never breaks.
-const OPTIONAL_COLS = { tasks: ['priority', 'description', 'subtasks', 'series_id', 'recur_freq'] };
-const _legacySchema = {}; // table -> true once the DB has rejected the new columns
+const OPTIONAL_COLS = { tasks: ['priority', 'description', 'subtasks', 'series_id', 'recur_freq', 'series_until'] };
+const _legacySchema = {}; // table -> true while the DB lacks the new columns (re-checked on every load)
 function stripOptional(table, data) {
-  const out = { ...data };
-  (OPTIONAL_COLS[table] || []).forEach(c => { delete out[c]; });
-  return out;
+  const strip = row => { const out = { ...row }; (OPTIONAL_COLS[table] || []).forEach(c => { delete out[c]; }); return out; };
+  return Array.isArray(data) ? data.map(strip) : strip(data);
+}
+// Shown once per page load when the new task columns are missing, so the
+// user knows those fields stay on this device until the migration is run.
+let _legacyNoticeShown = false;
+function notifyLegacySchema() {
+  if (_legacyNoticeShown || typeof document === 'undefined' || !document.body) return;
+  _legacyNoticeShown = true;
+  try {
+    const el = document.createElement('div');
+    el.id = 'legacy-schema-notice';
+    el.setAttribute('role', 'status');
+    el.style.cssText = 'position:fixed;left:50%;bottom:calc(16px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:900;max-width:min(92vw,460px);padding:10px 36px 10px 14px;border-radius:10px;background:#1f2937;color:#fff;font-size:13px;line-height:1.4;box-shadow:0 6px 20px rgba(0,0,0,.25)';
+    el.textContent = "New task fields aren't syncing yet — they're saved on this device only.";
+    const x = document.createElement('button');
+    x.type = 'button'; x.setAttribute('aria-label', 'Dismiss'); x.textContent = '×';
+    x.style.cssText = 'position:absolute;right:8px;top:6px;background:none;border:0;color:#fff;font-size:18px;cursor:pointer';
+    x.onclick = () => el.remove();
+    el.appendChild(x);
+    document.body.appendChild(el);
+  } catch(e) {}
 }
 
 async function runOp(op) {
@@ -70,6 +89,7 @@ async function runOp(op) {
       res = await doUpsert(data);
       if (res && res.error && OPTIONAL_COLS[op.table] && !_legacySchema[op.table] && isUnknownColumnError(res.error)) {
         _legacySchema[op.table] = true;
+        notifyLegacySchema();
         console.warn(`Progrex: the "${op.table}" table is missing new columns. Run supabase/migrations/20261208_tasks_phase1.sql. Saving without them for now.`);
         res = await doUpsert(stripOptional(op.table, op.data));
       }
@@ -102,7 +122,9 @@ function scheduleSync(delay) {
 // Try the write now if online. If anything is already queued (or a sync is
 // running), queue behind it so writes always reach the server in order.
 let _inflight = 0; // direct writes still waiting on the server
+let _writeSeq = 0; // bumps on every write, so a reload can tell a write happened meanwhile
 async function writeOrQueue(op, okMsg) {
+  _writeSeq++;
   if (_online && !_syncing && !_inflight && !getPending().length) {
     _inflight++;
     let ok;
@@ -184,6 +206,7 @@ function taskFromRow(t) {
     subtasks: Array.isArray(t.subtasks) ? t.subtasks.filter(s => s && s.id).map(s => ({ id: s.id, text: String(s.text || ''), done: !!s.done })) : [],
     seriesId: t.series_id || null,
     recurFreq: t.recur_freq || null,
+    seriesUntil: t.series_until || null,
   };
 }
 
@@ -198,6 +221,7 @@ function taskToRow(date, task, userId) {
     subtasks: (task.subtasks || []).map(s => ({ id: s.id, text: s.text, done: !!s.done })),
     series_id: task.seriesId || null,
     recur_freq: task.recurFreq || null,
+    series_until: task.seriesUntil || null,
     updated_at: new Date().toISOString(),
   };
 }
@@ -216,6 +240,13 @@ async function dbLoadTasks() {
     rows.push(...data);
     if (data.length < PAGE) break;
   }
+  // Rows without the new columns mean the migration hasn't been run. Re-checked
+  // on every load, so a tab picks the migration up as soon as it's applied.
+  if (rows.length) {
+    const legacy = !('priority' in rows[0]) || !('series_until' in rows[0]);
+    _legacySchema.tasks = legacy;
+    if (legacy) notifyLegacySchema();
+  }
   // Convert array to {date: [tasks]} map
   const map = {};
   rows.forEach(t => {
@@ -228,6 +259,15 @@ async function dbLoadTasks() {
 
 async function dbSaveTask(date, task, userId) {
   return writeOrQueue({ type: 'upsert', table: 'tasks', data: taskToRow(date, task, userId) }, 'Saved');
+}
+
+// Saves many tasks in one request (e.g. every occurrence of a repeating task):
+// one queued op per 500 rows instead of one per task.
+async function dbSaveTasksBatch(pairs, userId) {
+  const rows = pairs.map(([date, task]) => taskToRow(date, task, userId));
+  for (let i = 0; i < rows.length; i += 500) {
+    await writeOrQueue({ type: 'upsert', table: 'tasks', data: rows.slice(i, i + 500) }, 'Saved');
+  }
 }
 
 async function dbDeleteTask(taskId, userId) {

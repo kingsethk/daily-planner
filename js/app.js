@@ -74,7 +74,7 @@ async function loadUserAndStart(user) {
     await syncPendingWrites();
     const remote = await dbLoadAll();
     // Merge: remote wins for cloud data, but keep local unsaved tasks
-    if (Object.keys(remote.tasks).length > 0) S.tasks = remote.tasks;
+    if (Object.keys(remote.tasks).length > 0) S.tasks = mergeRemoteTasks(remote.tasks);
     if (remote.goals.length > 0) S.goals = remote.goals;
     if (remote.notes.length > 0) { S.notes = remote.notes; S.noteGroups = remote.noteGroups; }
     if (Object.keys(remote.journal).length > 0) S.journal = remote.journal;
@@ -126,7 +126,7 @@ function normTask(t){
     description:t.description||'',
     subtasks:Array.isArray(t.subtasks)?t.subtasks.map(s=>({id:s.id||crypto.randomUUID(),text:String(s.text||''),done:!!s.done})):[],
     autoMove:!!t.autoMove,recurDays:t.recurDays||[],
-    seriesId:t.seriesId||null,recurFreq:t.recurFreq||null,
+    seriesId:t.seriesId||null,recurFreq:t.recurFreq||null,seriesUntil:t.seriesUntil||null,
   };
 }
 function getTasks(k){return S.tasks[k]||[];}
@@ -134,6 +134,27 @@ function findTask(k,id){return getTasks(k).find(t=>t.id===id)||null;}
 function keyToDate(k){const[y,m,d]=k.split('-').map(Number);return new Date(y,m-1,d);}
 function addDays(k,n){const d=keyToDate(k);d.setDate(d.getDate()+n);return dateKey(d);}
 function saveTaskRemote(k,t){if(S.userId)dbSaveTask(k,t,S.userId);}
+// Many tasks at once (a whole series): one request instead of one per task.
+function saveTasksRemote(pairs){if(S.userId&&pairs.length)dbSaveTasksBatch(pairs,S.userId);}
+
+// While the database lacks the new task columns (migration not run yet), rows
+// loaded from it have no priority/description/subtasks/series fields. Keep the
+// values this device already has (in memory or in its saved snapshot) instead
+// of wiping them with the server's defaults.
+const LOCAL_ONLY_TASK_FIELDS=['priority','description','subtasks','seriesId','recurFreq','seriesUntil'];
+function mergeRemoteTasks(remote){
+  if(!(typeof _legacySchema!=='undefined'&&_legacySchema.tasks))return remote;
+  const local=new Map();
+  const addAll=m=>Object.values(m||{}).forEach(l=>(l||[]).forEach(t=>{if(t&&t.id&&!local.has(t.id))local.set(t.id,t);}));
+  addAll(S.tasks);addAll(LS.get('tasks'));
+  const out={};
+  Object.keys(remote).forEach(k=>{out[k]=remote[k].map(t=>{
+    const l=local.get(t.id);if(!l)return t;
+    const m={...t};LOCAL_ONLY_TASK_FIELDS.forEach(f=>{if(l[f]!==undefined&&l[f]!==null)m[f]=l[f];});
+    return m;
+  });});
+  return out;
+}
 
 // Kept for older callers: replaces a day's list and saves every task in it.
 function setTasks(k,list){
@@ -198,14 +219,13 @@ function addTask(key,fields,time,cat,recurDays,autoMove){
   // Weekly on days that don't include the chosen date: start on the next matching day.
   let start=key;
   if(freq==='weekly'&&!days.includes(keyToDate(key).getDay()))start=occurrenceKeys(freq,days,0,key,addDays(key,7))[0]||key;
-  const first={...base,id:seriesInstanceId(seriesId,start),seriesId,recurFreq:freq};
-  putTask(start,first,{save:false});
-  const saved=[[start,first]];
-  occurrenceKeys(freq,days,keyToDate(start).getDate(),start,seriesWindowEnd()).forEach(k2=>{
-    const t=occurrenceFrom(first,seriesId,k2);putTask(k2,t,{save:false});saved.push([k2,t]);
-  });
+  const keys=[start,...occurrenceKeys(freq,days,keyToDate(start).getDate(),start,seriesWindowEnd())];
+  // Every occurrence records how far the series has been generated, so dates
+  // the user deletes one by one are never generated again (on any device).
+  const first={...base,id:seriesInstanceId(seriesId,start),seriesId,recurFreq:freq,seriesUntil:keys[keys.length-1]};
+  const saved=keys.map((k2,i)=>{const t=i===0?first:occurrenceFrom(first,seriesId,k2);putTask(k2,t,{save:false});return[k2,t];});
   saveLocal();
-  saved.forEach(([k2,t])=>saveTaskRemote(k2,t));
+  saveTasksRemote(saved);
   return first;
 }
 
@@ -221,14 +241,19 @@ function extendSeries(){
     if(!['daily','weekly','monthly'].includes(freq))return;
     items.sort((a,b)=>a.k<b.k?-1:1);
     const last=items[items.length-1];
-    if(last.k>=soon)return;
+    // Generated through = the later of the last remaining date and the furthest
+    // date any occurrence says was generated. Deleted tail dates stay deleted.
+    let through=last.k;
+    items.forEach(x=>{if(x.t.seriesUntil&&x.t.seriesUntil>through)through=x.t.seriesUntil;});
+    if(through>=soon)return;
     const anchor=Math.max(...items.map(x=>keyToDate(x.k).getDate()));
-    occurrenceKeys(freq,last.t.recurDays,anchor,last.k,until).forEach(k2=>{
-      const id=seriesInstanceId(sid,k2);if(ids.has(id))return;
-      const t=occurrenceFrom(last.t,sid,k2);putTask(k2,t,{save:false});saved.push([k2,t]);ids.add(id);
-    });
+    const keys=occurrenceKeys(freq,last.t.recurDays,anchor,through,until).filter(k2=>!ids.has(seriesInstanceId(sid,k2)));
+    if(!keys.length)return;
+    const newUntil=keys[keys.length-1];
+    items.forEach(x=>{const t={...x.t,seriesUntil:newUntil};putTask(x.k,t,{save:false});saved.push([x.k,t]);});
+    keys.forEach(k2=>{const t={...occurrenceFrom(last.t,sid,k2),seriesUntil:newUntil};putTask(k2,t,{save:false});saved.push([k2,t]);ids.add(t.id);});
   });
-  if(saved.length){saveLocal();saved.forEach(([k,t])=>saveTaskRemote(k,t));}
+  if(saved.length){saveLocal();saveTasksRemote(saved);}
 }
 
 function toggleTask(k,id){
@@ -264,14 +289,16 @@ function updateTask(k,id,changes,scope){
   putTask(k,normTask({...t,...changes}));
   if(scope!=='future'||!t.seriesId)return;
   const shared={...changes};delete shared.done;
+  const batch=[];
   seriesTasks(t.seriesId).filter(x=>x.k>k).forEach(x=>{
     const next={...x.t,...shared};
     if(shared.subtasks){
       // Same checklist, but each occurrence keeps its own progress
       next.subtasks=shared.subtasks.map(s=>({...s,done:!!(x.t.subtasks||[]).find(o=>o.id===s.id&&o.done)}));
     }
-    putTask(x.k,normTask(next));
+    const nt=normTask(next);putTask(x.k,nt,{save:false});batch.push([x.k,nt]);
   });
+  if(batch.length){saveLocal();saveTasksRemote(batch);}
 }
 
 // Moves a task to another day. It keeps its id (one upsert, no delete), so
@@ -429,25 +456,48 @@ const INACTIVITY_MS=45*60*1000;
 const HIDDEN_REFRESH_MS=60*1000; // only refresh on return if hidden at least this long
 
 function isUserEditing(){
-  const a=document.activeElement;if(!a)return false;
-  const tag=String(a.tagName||'').toLowerCase();
-  if(tag==='input'||tag==='textarea'||tag==='select')return true;
-  if(a.isContentEditable)return true;
+  const a=document.activeElement;
+  if(a){
+    const tag=String(a.tagName||'').toLowerCase();
+    if(tag==='input'||tag==='textarea'||tag==='select')return true;
+    if(a.isContentEditable)return true;
+  }
   // An open modal (goal editor, calendar add bar) counts as editing too
   return !!document.querySelector('.modal-backdrop.open .modal');
 }
 
+// A tab left open past midnight would keep treating yesterday as "today"
+// (overdue list, move-to-today, auto-move). Reload once the date changes,
+// but never while the user is typing or has a dialog open.
+let _rollingOver=false;
+async function checkDayRollover(){
+  if(_rollingOver||dateKey(new Date())===todayKey||isUserEditing())return false;
+  _rollingOver=true;
+  try{await syncPendingWrites();}catch(e){}
+  if(isUserEditing()){_rollingOver=false;return false;}
+  location.reload();
+  return true;
+}
+setInterval(checkDayRollover,60*1000);
+
 async function quietRefresh(){
   if(_quietRefreshing||!S.userId||!_eventsBound||!navigator.onLine)return;
   if(isUserEditing()){resetInactivityTimer();return;}
+  if(await checkDayRollover())return;
   _quietRefreshing=true;
   try{
+    // Check again whether the new task columns exist (picks up the migration)
+    if(typeof _legacySchema!=='undefined')_legacySchema.tasks=false;
     await syncPendingWrites();
     // Unsynced local changes would be overwritten by older server data: skip this round
     if(getPending().length||(typeof _inflight!=='undefined'&&_inflight>0))return;
+    const seq=_writeSeq;
     const remote=await dbLoadAll();
-    if(isUserEditing()||getPending().length)return; // user started typing meanwhile
-    if(Object.keys(remote.tasks).length>0)S.tasks=remote.tasks;
+    // A write during the load (a tick, a move) means the snapshot may be older
+    // than what's on screen: skip it, the next refresh will catch up.
+    if(_writeSeq!==seq||getPending().length||_inflight>0)return;
+    if(isUserEditing())return; // user started typing meanwhile
+    if(Object.keys(remote.tasks).length>0)S.tasks=mergeRemoteTasks(remote.tasks);
     if(remote.goals.length>0)S.goals=remote.goals;
     // Notes and journal only when their page isn't open, so an open editor is never replaced
     const notesOpen=document.getElementById('page-notes')?.classList.contains('active');
@@ -474,6 +524,7 @@ function resetInactivityTimer(){
 document.addEventListener('visibilitychange',()=>{
   if(document.visibilityState==='hidden'){_hiddenAt=Date.now();return;}
   if(_hiddenAt&&Date.now()-_hiddenAt>=HIDDEN_REFRESH_MS)quietRefresh();
+  else checkDayRollover();
   _hiddenAt=0;
 });
 resetInactivityTimer();
