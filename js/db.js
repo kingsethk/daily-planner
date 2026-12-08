@@ -45,11 +45,54 @@ function isPermanentError(err) {
 
 // Runs one queued/immediate operation. Returns true on success.
 // supabase-js reports failures as { error } instead of throwing, so check both.
+// A column the database doesn't have yet (migration not run):
+// PostgREST says PGRST204, Postgres says 42703.
+function isUnknownColumnError(err) {
+  const code = String((err && err.code) || '');
+  return code === 'PGRST204' || code === '42703';
+}
+// Columns added by a migration that may not have been run yet. Upserts that
+// fail on them are retried without them, so saving never breaks.
+const OPTIONAL_COLS = { tasks: ['priority', 'description', 'subtasks', 'series_id', 'recur_freq', 'series_until'] };
+const _legacySchema = {}; // table -> true while the DB lacks the new columns (re-checked on every load)
+function stripOptional(table, data) {
+  const strip = row => { const out = { ...row }; (OPTIONAL_COLS[table] || []).forEach(c => { delete out[c]; }); return out; };
+  return Array.isArray(data) ? data.map(strip) : strip(data);
+}
+// Shown once per page load when the new task columns are missing, so the
+// user knows those fields stay on this device until the migration is run.
+let _legacyNoticeShown = false;
+function notifyLegacySchema() {
+  if (_legacyNoticeShown || typeof document === 'undefined' || !document.body) return;
+  _legacyNoticeShown = true;
+  try {
+    const el = document.createElement('div');
+    el.id = 'legacy-schema-notice';
+    el.setAttribute('role', 'status');
+    el.style.cssText = 'position:fixed;left:50%;bottom:calc(16px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:900;max-width:min(92vw,460px);padding:10px 36px 10px 14px;border-radius:10px;background:#1f2937;color:#fff;font-size:13px;line-height:1.4;box-shadow:0 6px 20px rgba(0,0,0,.25)';
+    el.textContent = "New task fields aren't syncing yet — they're saved on this device only.";
+    const x = document.createElement('button');
+    x.type = 'button'; x.setAttribute('aria-label', 'Dismiss'); x.textContent = '×';
+    x.style.cssText = 'position:absolute;right:8px;top:6px;background:none;border:0;color:#fff;font-size:18px;cursor:pointer';
+    x.onclick = () => el.remove();
+    el.appendChild(x);
+    document.body.appendChild(el);
+  } catch(e) {}
+}
+
 async function runOp(op) {
   try {
     let res;
     if (op.type === 'upsert') {
-      res = op.options ? await sb.from(op.table).upsert(op.data, op.options) : await sb.from(op.table).upsert(op.data);
+      const data = _legacySchema[op.table] ? stripOptional(op.table, op.data) : op.data;
+      const doUpsert = d => op.options ? sb.from(op.table).upsert(d, op.options) : sb.from(op.table).upsert(d);
+      res = await doUpsert(data);
+      if (res && res.error && OPTIONAL_COLS[op.table] && !_legacySchema[op.table] && isUnknownColumnError(res.error)) {
+        _legacySchema[op.table] = true;
+        notifyLegacySchema();
+        console.warn(`Progrex: the "${op.table}" table is missing new columns. Run supabase/migrations/20261208_tasks_phase1.sql. Saving without them for now.`);
+        res = await doUpsert(stripOptional(op.table, op.data));
+      }
     } else if (op.type === 'delete') {
       let q = sb.from(op.table).delete().eq('id', op.id);
       if (op.userId) q = q.eq('user_id', op.userId);
@@ -79,7 +122,9 @@ function scheduleSync(delay) {
 // Try the write now if online. If anything is already queued (or a sync is
 // running), queue behind it so writes always reach the server in order.
 let _inflight = 0; // direct writes still waiting on the server
+let _writeSeq = 0; // bumps on every write, so a reload can tell a write happened meanwhile
 async function writeOrQueue(op, okMsg) {
+  _writeSeq++;
   if (_online && !_syncing && !_inflight && !getPending().length) {
     _inflight++;
     let ok;
@@ -149,33 +194,80 @@ const LS = {
 };
 
 // ── TASKS ─────────────────────────────────────────────────────────────────────
+const PRIORITIES = ['high', 'medium', 'low'];
+// Database row -> app task. Every Phase 1 field has a default, so rows saved
+// before the migration (or by older app versions) load fine.
+function taskFromRow(t) {
+  return {
+    id: t.id, text: t.text, done: !!t.done, time: t.time || null,
+    cat: t.cat || 'none', recurDays: t.recur_days || [], autoMove: !!t.auto_move,
+    priority: PRIORITIES.includes(t.priority) ? t.priority : 'medium',
+    description: t.description || '',
+    subtasks: Array.isArray(t.subtasks) ? t.subtasks.filter(s => s && s.id).map(s => ({ id: s.id, text: String(s.text || ''), done: !!s.done })) : [],
+    seriesId: t.series_id || null,
+    recurFreq: t.recur_freq || null,
+    seriesUntil: t.series_until || null,
+  };
+}
+
+// App task -> database row.
+function taskToRow(date, task, userId) {
+  return {
+    id: task.id, user_id: userId, date, text: task.text, done: !!task.done,
+    time: task.time || null, cat: task.cat || 'none',
+    recur_days: task.recurDays || [], auto_move: !!task.autoMove,
+    priority: PRIORITIES.includes(task.priority) ? task.priority : 'medium',
+    description: task.description || '',
+    subtasks: (task.subtasks || []).map(s => ({ id: s.id, text: s.text, done: !!s.done })),
+    series_id: task.seriesId || null,
+    recur_freq: task.recurFreq || null,
+    series_until: task.seriesUntil || null,
+    updated_at: new Date().toISOString(),
+  };
+}
+
 async function dbLoadTasks() {
   if (!_online) return LS.get('tasks') || {};
   const user = await getUser();
   if (!user) return LS.get('tasks') || {};
-  const { data, error } = await sb.from('tasks').select('*').eq('user_id', user.id);
-  if (error || !data) return LS.get('tasks') || {};
+  // Page through all rows: Supabase returns at most 1000 per request, and
+  // repeating tasks easily go past that.
+  const PAGE = 1000, rows = [];
+  for (let from = 0; from < 50 * PAGE; from += PAGE) {
+    const { data, error } = await sb.from('tasks').select('*').eq('user_id', user.id)
+      .order('date', { ascending: true }).order('id', { ascending: true }).range(from, from + PAGE - 1);
+    if (error || !data) return LS.get('tasks') || {};
+    rows.push(...data);
+    if (data.length < PAGE) break;
+  }
+  // Rows without the new columns mean the migration hasn't been run. Re-checked
+  // on every load, so a tab picks the migration up as soon as it's applied.
+  if (rows.length) {
+    const legacy = !('priority' in rows[0]) || !('series_until' in rows[0]);
+    _legacySchema.tasks = legacy;
+    if (legacy) notifyLegacySchema();
+  }
   // Convert array to {date: [tasks]} map
   const map = {};
-  data.forEach(t => {
+  rows.forEach(t => {
     if (!map[t.date]) map[t.date] = [];
-    map[t.date].push({
-      id: t.id, text: t.text, done: t.done, time: t.time,
-      cat: t.cat, recurDays: t.recur_days || [], autoMove: t.auto_move,
-    });
+    map[t.date].push(taskFromRow(t));
   });
   LS.set('tasks', map);
   return map;
 }
 
 async function dbSaveTask(date, task, userId) {
-  const row = {
-    id: task.id, user_id: userId, date, text: task.text, done: task.done,
-    time: task.time || null, cat: task.cat || 'none',
-    recur_days: task.recurDays || [], auto_move: task.autoMove || false,
-    updated_at: new Date().toISOString(),
-  };
-  return writeOrQueue({ type: 'upsert', table: 'tasks', data: row }, 'Saved');
+  return writeOrQueue({ type: 'upsert', table: 'tasks', data: taskToRow(date, task, userId) }, 'Saved');
+}
+
+// Saves many tasks in one request (e.g. every occurrence of a repeating task):
+// one queued op per 500 rows instead of one per task.
+async function dbSaveTasksBatch(pairs, userId) {
+  const rows = pairs.map(([date, task]) => taskToRow(date, task, userId));
+  for (let i = 0; i < rows.length; i += 500) {
+    await writeOrQueue({ type: 'upsert', table: 'tasks', data: rows.slice(i, i + 500) }, 'Saved');
+  }
 }
 
 async function dbDeleteTask(taskId, userId) {

@@ -2,11 +2,14 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8"/>
-<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"/>
 <title>Progrex</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"/>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Syne:wght@700&display=swap" rel="stylesheet"/>
 <link rel="stylesheet" href="css/style.css"/>
+<link rel="stylesheet" href="css/tasks.css"/>
+<link rel="stylesheet" href="css/goals-notes.css"/>
+<link rel="stylesheet" href="css/mobile.css"/>
 </head>
 <body>
 
@@ -108,6 +111,13 @@
 <!-- ── APP SCREEN ── -->
 <div id="app-screen" style="display:none;">
 
+  <!-- SUPPORT BANNER (dismissible; returns after 30 days) -->
+  <div class="support-banner" id="support-banner" hidden>
+    <span class="support-banner-text">&#9829; Progrex is free and built by a student.</span>
+    <a class="support-banner-link" id="support-banner-link" href="#" target="_blank" rel="noopener">Support it</a>
+    <button class="support-banner-close" id="support-banner-close" aria-label="Dismiss">&#10005;</button>
+  </div>
+
   <nav>
     <div class="logo">progrex<span>.</span></div>
     <div class="nav-tabs">
@@ -159,6 +169,7 @@
       <div class="notes-body">
         <div class="notes-sidebar" id="notes-sidebar">
           <div class="notes-search-wrap"><input class="notes-search" type="text" id="notes-search" placeholder="Search notes..."/></div>
+          <div class="notes-select-bar" id="notes-select-bar"></div>
           <div class="notes-groups-list" id="notes-groups-list"></div>
           <div class="notes-sidebar-footer"><button class="btn sm" id="new-group-btn" style="width:100%;">+ New Group</button></div>
         </div>
@@ -169,45 +180,39 @@
               <input class="note-title-inp" type="text" id="note-title-inp" placeholder="Title"/>
               <select class="note-group-sel" id="note-group-sel"></select>
               <span class="note-char-count" id="note-char-count">0 / 10,000</span>
-              <button class="note-del-btn" id="note-del-btn">&#128465;</button>
+              <span class="note-export-wrap"><button type="button" class="btn sm note-export-btn" id="note-export-btn" aria-haspopup="true">Export &#9662;</button><div class="rte-pop note-export-pop" id="note-export-pop"><button type="button" data-export="md">Markdown (.md)</button><button type="button" data-export="docx">Word (.docx)</button><button type="button" data-export="pdf">PDF (.pdf)</button></div></span>
+              <button type="button" class="note-del-btn" id="note-del-btn" title="Delete note">&#128465;</button>
             </div>
-            <div class="rte-toolbar" id="rte-toolbar">
-              <select class="rte-select" id="rte-format">
-                <option value="p">Normal</option>
+            <div class="rte-toolbar" id="rte-toolbar" role="toolbar" aria-label="Formatting">
+              <span class="rte-group" data-tool="format"><select class="rte-select" id="rte-format" title="Text style">
+                <option value="p">Normal text</option>
                 <option value="h1">Heading 1</option>
                 <option value="h2">Heading 2</option>
                 <option value="h3">Heading 3</option>
-              </select>
-              <select class="rte-select" id="rte-size" style="width:54px;">
+              </select></span>
+              <span class="rte-group" data-tool="size"><select class="rte-select rte-size" id="rte-size" title="Font size">
                 <option value="1">10</option><option value="2">13</option>
                 <option value="3" selected>15</option><option value="4">18</option>
                 <option value="5">24</option><option value="6">32</option>
-              </select>
-              <div class="rte-sep"></div>
-              <button class="rte-btn" data-cmd="bold" title="Bold"><b>B</b></button>
-              <button class="rte-btn" data-cmd="italic" title="Italic"><i>I</i></button>
-              <button class="rte-btn" data-cmd="underline" title="Underline"><u>U</u></button>
-              <button class="rte-btn" data-cmd="strikeThrough" title="Strikethrough"><s>S</s></button>
-              <div class="rte-sep"></div>
-              <input class="rte-color" type="color" id="rte-text-color" value="#1a1a18" title="Text color"/>
-              <input class="rte-color" type="color" id="rte-bg-color" value="#ffff00" title="Highlight"/>
-              <div class="rte-sep"></div>
-              <button class="rte-btn" data-cmd="insertUnorderedList" title="Bullets">&#8226;&#8801;</button>
-              <button class="rte-btn" data-cmd="insertOrderedList" title="Numbers">1&#8801;</button>
-              <button class="rte-btn" data-cmd="indent" title="Indent">&#8677;</button>
-              <button class="rte-btn" data-cmd="outdent" title="Outdent">&#8676;</button>
-              <div class="rte-sep"></div>
-              <button class="rte-btn" data-cmd="justifyLeft" title="Left">&#8678;</button>
-              <button class="rte-btn" data-cmd="justifyCenter" title="Center">&#8596;</button>
-              <button class="rte-btn" data-cmd="justifyRight" title="Right">&#8680;</button>
-              <div class="rte-sep"></div>
-              <button class="rte-btn" id="rte-link" title="Link">&#128279;</button>
-              <button class="rte-btn" data-cmd="insertHorizontalRule" title="Divider">&#8213;</button>
-              <button class="rte-btn" id="rte-quote" title="Quote">&#10077;</button>
-              <div class="rte-sep"></div>
-              <button class="rte-btn" id="rte-undo" title="Undo">&#8617;</button>
-              <button class="rte-btn" id="rte-redo" title="Redo">&#8618;</button>
-              <button class="rte-btn" data-cmd="removeFormat" title="Clear">&#10006;</button>
+              </select></span>
+              <span class="rte-group" data-tool="bold"><button type="button" class="rte-btn" data-cmd="bold" title="Bold (Ctrl+B)"><b>B</b></button></span>
+              <span class="rte-group" data-tool="italic"><button type="button" class="rte-btn" data-cmd="italic" title="Italic (Ctrl+I)"><i>I</i></button></span>
+              <span class="rte-group" data-tool="underline"><button type="button" class="rte-btn" data-cmd="underline" title="Underline (Ctrl+U)"><u>U</u></button></span>
+              <span class="rte-group" data-tool="strike"><button type="button" class="rte-btn" data-cmd="strikeThrough" title="Strikethrough"><s>S</s></button></span>
+              <span class="rte-group" data-tool="bullets"><button type="button" class="rte-btn" data-cmd="insertUnorderedList" title="Bulleted list">&#8226;&#8801;</button></span>
+              <span class="rte-group" data-tool="numbers"><button type="button" class="rte-btn" data-cmd="insertOrderedList" title="Numbered list">1&#8801;</button></span>
+              <span class="rte-group" data-tool="checklist"><button type="button" class="rte-btn" id="rte-checklist" title="Checklist">&#9745;</button></span>
+              <span class="rte-group rte-swatch-wrap" data-tool="color"><button type="button" class="rte-btn rte-swatch-btn" id="rte-color-btn" title="Text color"><span class="rte-a">A</span><span class="rte-bar" id="rte-color-bar"></span></button><div class="rte-pop" id="rte-color-pop"></div></span>
+              <span class="rte-group rte-swatch-wrap" data-tool="highlight"><button type="button" class="rte-btn rte-swatch-btn" id="rte-hl-btn" title="Highlight"><span class="rte-a rte-hl-a">ab</span><span class="rte-bar" id="rte-hl-bar"></span></button><div class="rte-pop" id="rte-hl-pop"></div></span>
+              <span class="rte-group" data-tool="link"><button type="button" class="rte-btn" id="rte-link" title="Link">&#128279;</button></span>
+              <span class="rte-group" data-tool="quote"><button type="button" class="rte-btn" id="rte-quote" title="Quote">&#10077;</button></span>
+              <span class="rte-group" data-tool="divider"><button type="button" class="rte-btn" data-cmd="insertHorizontalRule" title="Divider">&#8213;</button></span>
+              <span class="rte-group" data-tool="align"><button type="button" class="rte-btn" data-cmd="justifyLeft" title="Align left">&#8678;</button><button type="button" class="rte-btn" data-cmd="justifyCenter" title="Center">&#8596;</button><button type="button" class="rte-btn" data-cmd="justifyRight" title="Align right">&#8680;</button></span>
+              <span class="rte-group" data-tool="indent"><button type="button" class="rte-btn" data-cmd="outdent" title="Outdent">&#8676;</button><button type="button" class="rte-btn" data-cmd="indent" title="Indent">&#8677;</button></span>
+              <span class="rte-group" data-tool="undo"><button type="button" class="rte-btn" id="rte-undo" title="Undo (Ctrl+Z)">&#8617;</button><button type="button" class="rte-btn" id="rte-redo" title="Redo (Ctrl+Y)">&#8618;</button></span>
+              <span class="rte-group" data-tool="clear"><button type="button" class="rte-btn" id="rte-clear" title="Clear formatting">T&#824;</button></span>
+              <span class="rte-spacer"></span>
+              <span class="rte-custom-wrap"><button type="button" class="rte-btn rte-custom-btn" id="rte-custom-btn" title="Customize toolbar" aria-haspopup="true">&#9881;</button><div class="rte-pop rte-custom-pop" id="rte-custom-pop"></div></span>
             </div>
             <div class="note-content" id="note-content" contenteditable="true" data-placeholder="Start writing..."></div>
           </div>
@@ -226,33 +231,51 @@
     <div class="settings-body" id="settings-body"></div>
   </div>
 
-  <!-- CALENDAR POPOUT -->
+  <!-- CALENDAR POPOUT (full screen on desktop, slide-up sheet on phones) -->
   <div class="modal-backdrop" id="cal-popout-modal" style="z-index:600;align-items:stretch;padding:0;">
-    <div style="background:var(--bg2);width:100%;height:100%;display:flex;flex-direction:column;overflow:hidden;">
-      <div style="display:flex;align-items:center;gap:12px;padding:14px 20px;border-bottom:0.5px solid var(--border);background:var(--bg2);flex-shrink:0;">
-        <div class="logo" style="font-size:16px;">progrex<span style="color:var(--work)">.</span></div>
-        <div style="display:flex;gap:8px;align-items:center;">
-          <button class="btn" id="cal-pop-prev">&#8249; Prev</button>
+    <div class="cal-pop-panel" id="cal-pop-panel" style="background:var(--bg2);width:100%;height:100%;display:flex;flex-direction:column;overflow:hidden;">
+      <button class="cal-pop-handle" id="cal-pop-handle" aria-label="Close calendar"><span></span></button>
+      <div class="cal-pop-toolbar" style="display:flex;align-items:center;gap:12px;padding:14px 20px;border-bottom:0.5px solid var(--border);background:var(--bg2);flex-shrink:0;">
+        <div class="logo cal-pop-logo" style="font-size:16px;">progrex<span style="color:var(--work)">.</span></div>
+        <div class="cal-pop-nav" style="display:flex;gap:8px;align-items:center;">
+          <button class="btn" id="cal-pop-prev" aria-label="Previous">&#8249;<span class="cal-pop-btn-word"> Prev</span></button>
           <span id="cal-pop-month-lbl" style="font-size:15px;font-weight:600;color:var(--text);min-width:140px;text-align:center;"></span>
-          <button class="btn" id="cal-pop-next">Next &#8250;</button>
+          <button class="btn" id="cal-pop-next" aria-label="Next"><span class="cal-pop-btn-word">Next </span>&#8250;</button>
           <button class="btn" id="cal-pop-today" style="margin-left:4px;">Today</button>
         </div>
-        <div style="margin-left:auto;display:flex;gap:8px;">
+        <div class="cal-pop-views" style="margin-left:auto;display:flex;gap:8px;">
           <button class="btn" id="cal-pop-view-month">Month</button>
           <button class="btn" id="cal-pop-view-week">Week</button>
-          <button class="btn ghost" id="cal-popout-close">&#10005; Close</button>
+          <button class="btn ghost" id="cal-popout-close" aria-label="Close">&#10005;<span class="cal-pop-btn-word"> Close</span></button>
         </div>
+      </div>
+      <div class="cal-pop-add" id="cal-pop-add" hidden>
+        <span class="cal-pop-add-lbl" id="cal-pop-add-lbl"></span>
+        <input class="inp" type="text" id="cal-pop-add-inp" placeholder="Add a task" maxlength="300" aria-label="New task"/>
+        <button class="btn primary" id="cal-pop-add-btn">Add</button>
+        <button class="btn ghost" id="cal-pop-add-close" aria-label="Cancel">&#10005;</button>
       </div>
       <div id="cal-pop-body" style="flex:1;overflow:auto;"></div>
     </div>
   </div>
 
   <!-- GOAL MODAL -->
+  <!-- Task window: view and edit every field (filled in by ui.js) -->
+  <div class="modal-backdrop" id="task-modal">
+    <div class="modal task-modal" role="dialog" aria-modal="true" aria-label="Task details" id="task-modal-body"></div>
+  </div>
+
   <div class="modal-backdrop" id="goal-modal">
     <div class="modal">
       <h3 id="goal-modal-title">Add Goal</h3>
       <div class="add-field"><div class="add-label">Goal</div><input class="inp" type="text" id="gm-text" placeholder="What do you want to achieve?"/></div>
-      <div class="add-field"><div class="add-label">Deadline (optional)</div><input class="inp" type="date" id="gm-deadline"/></div>
+      <div class="add-field"><div class="add-label">Time limit (optional)</div><input class="inp" type="date" id="gm-deadline"/><div class="gm-hint" id="gm-deadline-hint"></div></div>
+      <div class="add-field"><div class="add-label">Steps</div>
+        <div class="gm-st-list" id="gm-st-list"></div>
+        <div class="gm-st-add"><input class="inp" type="text" id="gm-st-new" placeholder="Add a step and press Enter"/><button class="btn sm" id="gm-st-add-btn" type="button">+ Add</button></div>
+      </div>
+      <label class="gm-done-row" id="gm-done-row"><input type="checkbox" id="gm-done"/> Goal completed</label>
+      <div class="gm-error" id="gm-error" role="alert"></div>
       <div class="modal-actions">
         <button class="btn primary" id="gm-save">Save Goal</button>
         <button class="btn ghost" id="gm-cancel">Cancel</button>
@@ -274,6 +297,14 @@
 
   <!-- SYNC STATUS -->
   <div class="sync-status" id="sync-status"></div>
+
+  <!-- BOTTOM NAV (phones) -->
+  <div class="bottom-nav" role="navigation" aria-label="Pages">
+    <button class="bnav-tab active" data-page="planner"><span class="bnav-icon" aria-hidden="true">&#9638;</span>Planner</button>
+    <button class="bnav-tab" data-page="journal"><span class="bnav-icon" aria-hidden="true">&#9998;</span>Journal</button>
+    <button class="bnav-tab" data-page="notes"><span class="bnav-icon" aria-hidden="true">&#9776;</span>Notes</button>
+    <button class="bnav-tab" data-action="settings"><span class="bnav-icon" aria-hidden="true">&#9881;</span>Settings</button>
+  </div>
 
 </div><!-- end app-screen -->
 
