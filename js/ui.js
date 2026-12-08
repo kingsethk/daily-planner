@@ -516,17 +516,20 @@ function renderSettingsBody(){
     </div>
     <div class="settings-section">
       <h3>Calendar Feed (iCal)</h3>
-      <p>Subscribe to your tasks in Canvas, Google Calendar, or Apple Calendar. Copy the link below and paste it into your calendar app as a new subscription.</p>
+      <p>Show your Progrex tasks in Google Calendar, Apple Calendar or Outlook. Generate a private link, then add it to your calendar app as a subscription. Keep the link secret: anyone who has it can see your tasks.</p>
       <div id="cal-feed-section">
         <button class="btn" id="gen-cal-token-btn">Generate Calendar Link</button>
+        <div id="cal-feed-error" role="alert" style="display:none;font-size:12px;color:var(--danger);margin-top:8px;"></div>
         <div id="cal-feed-url-wrap" style="display:none;margin-top:10px;">
           <div style="display:flex;gap:6px;">
             <input class="inp" type="text" id="cal-feed-url" readonly style="font-size:12px;background:var(--bg3);color:var(--text2);"/>
             <button class="btn sm" id="copy-cal-url">Copy</button>
           </div>
-          <div style="font-size:11px;color:var(--text3);margin-top:6px;">
-            In Canvas: Calendar &#8594; Import &#8594; Paste this URL<br/>
-            In Google Calendar: Other calendars + &#8594; From URL &#8594; Paste this URL
+          <div style="font-size:11px;color:var(--text3);margin-top:6px;line-height:1.6;">
+            Google Calendar (on a computer): Other calendars + &#8594; From URL &#8594; paste the link<br/>
+            Apple Calendar: File &#8594; New Calendar Subscription &#8594; paste the link<br/>
+            Outlook: Add calendar &#8594; Subscribe from web &#8594; paste the link<br/>
+            Changes can take several hours to appear, because calendar apps (Google especially) only re-check subscribed links every few hours. Canvas can&#8217;t subscribe to outside calendar links.
           </div>
           <button class="btn danger sm" id="revoke-cal-token" style="margin-top:10px;">Revoke Link</button>
         </div>
@@ -552,7 +555,7 @@ function renderSettingsBody(){
   el.querySelector('#export-btn').onclick=()=>{const blob=new Blob([JSON.stringify(S,null,2)],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=`progrex-backup-${todayKey}.json`;a.click();};
   el.querySelector('#import-file').onchange=e=>{const file=e.target.files[0];if(!file)return;const reader=new FileReader();reader.onload=ev=>{try{Object.assign(S,JSON.parse(ev.target.result));saveLocal();location.reload();}catch(err){alert('Invalid backup file.');}};reader.readAsText(file);};
   el.querySelector('#reset-widgets-btn').onclick=()=>{if(!confirm('Reset widget positions?'))return;S.widgets=defaultState().widgets;saveWidgets();renderTasksWidget();renderCalWidget();renderGoalsWidget();closeSettings();};
-  el.querySelector('#clear-all-btn').onclick=()=>{if(!confirm('Delete ALL data? This cannot be undone.'))return;if(!confirm('Are you really sure?'))return;localStorage.clear();if(S.userId){sb.from('tasks').delete().eq('user_id',S.userId);sb.from('goals').delete().eq('user_id',S.userId);sb.from('notes').delete().eq('user_id',S.userId);sb.from('journal').delete().eq('user_id',S.userId);sb.from('categories').delete().eq('user_id',S.userId);}location.reload();};
+  el.querySelector('#clear-all-btn').onclick=async()=>{if(!confirm('Delete ALL data? This cannot be undone.'))return;if(!confirm('Are you really sure?'))return;if(S.userId){const failed=await dbDeleteAllUserData(S.userId);if(failed.length){alert('Could not delete: '+failed.join(', ')+'. Nothing was cleared on this device. Check your connection and try again.');return;}}localStorage.clear();location.reload();};
 
   // ── CALENDAR FEED ──
   setupCalFeedSection();
@@ -564,22 +567,41 @@ function setupCalFeedSection(){
   const urlInp   = document.getElementById('cal-feed-url');
   const copyBtn  = document.getElementById('copy-cal-url');
   const revokeBtn= document.getElementById('revoke-cal-token');
+  const errEl    = document.getElementById('cal-feed-error');
   if(!genBtn||!S.userId) return;
 
+  function showCalError(msg){
+    if(!errEl) return;
+    errEl.textContent = msg || '';
+    errEl.style.display = msg ? 'block' : 'none';
+  }
+
   // Check if token already exists
-  sb.from('calendar_tokens').select('token').eq('user_id', S.userId).single().then(({data})=>{
+  sb.from('calendar_tokens').select('token').eq('user_id', S.userId).maybeSingle().then(({data,error})=>{
+    if(error){showCalError('Couldn’t check for an existing calendar link. Check your connection and reopen Settings.');return;}
     if(data?.token) showCalUrl(data.token);
   });
 
   genBtn.onclick = async ()=>{
-    genBtn.textContent = 'Generating...';genBtn.disabled=true;
-    // Upsert a token for this user
-    const {data,error} = await sb.from('calendar_tokens')
-      .upsert({user_id:S.userId},{onConflict:'user_id'})
-      .select('token').single();
-    if(error||!data){genBtn.textContent='Generate Calendar Link';genBtn.disabled=false;return;}
-    showCalUrl(data.token);
-    genBtn.textContent='Generate Calendar Link';genBtn.disabled=false;
+    const label = genBtn.textContent;
+    genBtn.textContent = 'Generating...';genBtn.disabled=true;showCalError('');
+    try{
+      // Insert a new token row; the database generates the secret token.
+      let {data,error} = await sb.from('calendar_tokens')
+        .insert({user_id:S.userId})
+        .select('token').single();
+      // A link already exists for this user (unique user_id): load it instead.
+      if(error && error.code==='23505'){
+        ({data,error} = await sb.from('calendar_tokens').select('token').eq('user_id',S.userId).single());
+      }
+      if(error||!data?.token) throw error||new Error('No token returned');
+      showCalUrl(data.token);
+    }catch(e){
+      console.error('Calendar link error:', e);
+      showCalError('Couldn’t create your calendar link. Check your connection and try again.');
+    }finally{
+      genBtn.textContent=label;genBtn.disabled=false;
+    }
   };
 
   function showCalUrl(token){
@@ -591,12 +613,21 @@ function setupCalFeedSection(){
   }
 
   if(copyBtn) copyBtn.onclick=()=>{
-    if(urlInp){navigator.clipboard.writeText(urlInp.value).then(()=>{copyBtn.textContent='Copied!';setTimeout(()=>{copyBtn.textContent='Copy';},2000);});}
+    if(!urlInp) return;
+    navigator.clipboard.writeText(urlInp.value)
+      .then(()=>{copyBtn.textContent='Copied!';setTimeout(()=>{copyBtn.textContent='Copy';},2000);})
+      .catch(()=>{urlInp.focus();urlInp.select();showCalError('Copy didn’t work here. The link is selected, so press Ctrl+C (or ⌘C) to copy it.');});
   };
 
   if(revokeBtn) revokeBtn.onclick=async()=>{
     if(!confirm('Revoke this link? Your calendar subscriptions will stop working.')) return;
-    await sb.from('calendar_tokens').delete().eq('user_id',S.userId);
+    showCalError('');
+    const {error} = await sb.from('calendar_tokens').delete().eq('user_id',S.userId);
+    if(error){
+      console.error('Calendar revoke error:', error);
+      showCalError('Couldn’t revoke the link. Check your connection and try again.');
+      return;
+    }
     if(urlWrap) urlWrap.style.display='none';
     if(genBtn){genBtn.style.display='block';genBtn.textContent='Generate New Calendar Link';}
   };

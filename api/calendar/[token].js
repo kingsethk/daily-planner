@@ -1,139 +1,110 @@
 // api/calendar/[token].js
-// Vercel serverless function — generates iCal feed from Supabase tasks
-// URL: https://your-domain.vercel.app/api/calendar/YOUR_SECRET_TOKEN
+// Vercel serverless function: serves a user's Progrex tasks as an iCalendar feed.
+// URL: https://<your-domain>/api/calendar/<64-hex-char secret token>
 
 const { createClient } = require('@supabase/supabase-js');
+const { buildCalendar } = require('../_lib/ical');
 
-const SUPABASE_URL     = process.env.SUPABASE_URL;
-const SUPABASE_SERVICE_KEY = process.env.SUPABASE_SERVICE_KEY; // service role key — server only
+const TOKEN_RE = /^[a-f0-9]{64}$/i;
+const PAGE_SIZE = 1000;        // Supabase returns at most 1000 rows per request
+const PAST_DAYS = 60;          // older tasks are left out of the feed
+const MAX_PAGES = 50;          // safety stop (50,000 tasks)
 
-// Format date as iCal YYYYMMDD
-function icalDate(dateStr) {
-  return dateStr.replace(/-/g, '');
+// YYYY-MM-DD for N days before now (UTC). Task dates are YYYY-MM-DD strings,
+// so a plain string comparison selects everything on or after it.
+function sinceDate(now, days) {
+  const d = new Date(now.getTime() - days * 86400000);
+  return d.toISOString().slice(0, 10);
 }
 
-// Format datetime as iCal YYYYMMDDTHHMMSSZ
-function icalDateTime(dateStr, timeStr) {
-  if (!timeStr) return icalDate(dateStr);
-  const [h, m] = timeStr.split(':');
-  return `${dateStr.replace(/-/g, '')}T${h}${m}00`;
-}
-
-// Escape special chars for iCal
-function icalEscape(str) {
-  return (str || '')
-    .replace(/\\/g, '\\\\')
-    .replace(/;/g, '\\;')
-    .replace(/,/g, '\\,')
-    .replace(/\n/g, '\\n');
-}
-
-// Fold long lines per iCal spec (max 75 chars per line)
-function foldLine(line) {
-  if (line.length <= 75) return line;
-  let out = '';
-  while (line.length > 75) {
-    out += line.slice(0, 75) + '\r\n ';
-    line = line.slice(75);
+async function fetchTasks(sb, userId, since) {
+  const all = [];
+  for (let page = 0; page < MAX_PAGES; page++) {
+    const from = page * PAGE_SIZE;
+    const { data, error } = await sb
+      .from('tasks')
+      .select('id, date, time, text, done, cat')
+      .eq('user_id', userId)
+      .gte('date', since)
+      .order('date', { ascending: true })
+      .order('id', { ascending: true })
+      .range(from, from + PAGE_SIZE - 1);
+    if (error) return { error };
+    all.push(...(data || []));
+    if (!data || data.length < PAGE_SIZE) break;
   }
-  out += line;
-  return out;
+  return { data: all };
 }
 
-function generateUID(taskId, date) {
-  return `${taskId}-${date}@progrex.app`;
+function getToken(req) {
+  let token = req.query && req.query.token;
+  if (Array.isArray(token)) token = token[0];
+  if (!token && req.url) {
+    const m = /\/api\/calendar\/([^/?#]+)/.exec(req.url);
+    if (m) token = decodeURIComponent(m[1]);
+  }
+  return typeof token === 'string' ? token.replace(/\.ics$/i, '') : '';
 }
 
-module.exports = async function handler(req, res) {
-  const { token } = req.query;
+function sendText(req, res, status, body) {
+  res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-store');
+  res.status(status);
+  return req.method === 'HEAD' ? res.end() : res.send(body);
+}
 
-  if (!token) {
-    return res.status(400).send('Missing token');
+async function handler(req, res) {
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    res.setHeader('Allow', 'GET, HEAD');
+    return sendText(req, res, 405, 'Method not allowed');
   }
 
+  const token = getToken(req);
+  // Reject anything that can't be a real token before touching the database.
+  if (!TOKEN_RE.test(token)) {
+    return sendText(req, res, 404, 'Invalid or expired calendar token');
+  }
+
+  // Service role key is read from server env only; it is never sent to the browser.
+  const SUPABASE_URL = process.env.SUPABASE_URL;
+  const SUPABASE_SERVICE_KEY = process.env.SUPABASE_SERVICE_KEY;
   if (!SUPABASE_URL || !SUPABASE_SERVICE_KEY) {
-    return res.status(500).send('Server configuration error');
+    return sendText(req, res, 500, 'Server configuration error');
   }
 
-  // Create Supabase admin client (bypasses RLS to look up token)
-  const sb = createClient(SUPABASE_URL, SUPABASE_SERVICE_KEY);
+  const sb = createClient(SUPABASE_URL, SUPABASE_SERVICE_KEY, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
 
-  // Look up which user owns this token
   const { data: tokenRow, error: tokenErr } = await sb
     .from('calendar_tokens')
     .select('user_id')
-    .eq('token', token)
-    .single();
+    .eq('token', token.toLowerCase())
+    .maybeSingle();
 
-  if (tokenErr || !tokenRow) {
-    return res.status(404).send('Invalid or expired calendar token');
-  }
+  if (tokenErr) return sendText(req, res, 500, 'Error looking up calendar token');
+  if (!tokenRow) return sendText(req, res, 404, 'Invalid or expired calendar token');
 
-  const userId = tokenRow.user_id;
+  const now = new Date();
+  const { data: tasks, error: tasksErr } = await fetchTasks(sb, tokenRow.user_id, sinceDate(now, PAST_DAYS));
+  if (tasksErr) return sendText(req, res, 500, 'Error fetching tasks');
 
-  // Fetch all tasks for this user
-  const { data: tasks, error: tasksErr } = await sb
-    .from('tasks')
-    .select('*')
-    .eq('user_id', userId)
-    .order('date', { ascending: true });
+  // Labels for the user's own categories. If this lookup fails the feed still
+  // works; custom categories are just left off the events.
+  const categoryLabels = {};
+  const { data: cats } = await sb.from('categories').select('id, label').eq('user_id', tokenRow.user_id);
+  for (const c of cats || []) categoryLabels[c.id] = c.label;
 
-  if (tasksErr) {
-    return res.status(500).send('Error fetching tasks');
-  }
-
-  // Fetch user email for calendar name
-  const { data: userData } = await sb.auth.admin.getUserById(userId);
-  const userEmail = userData?.user?.email || 'Progrex User';
-
-  // Build iCal string
-  const now = new Date().toISOString().replace(/[-:]/g, '').split('.')[0] + 'Z';
-  let ical = [
-    'BEGIN:VCALENDAR',
-    'VERSION:2.0',
-    'PRODID:-//Progrex//Progrex Calendar//EN',
-    'CALSCALE:GREGORIAN',
-    'METHOD:PUBLISH',
-    foldLine(`X-WR-CALNAME:Progrex — ${userEmail}`),
-    'X-WR-TIMEZONE:America/New_York',
-    'X-WR-CALDESC:Tasks from Progrex daily planner',
-  ].join('\r\n');
-
-  // Add each task as a VEVENT
-  for (const task of tasks || []) {
-    const dtStart = icalDateTime(task.date, task.time);
-    const dtEnd   = task.time
-      ? icalDateTime(task.date, task.time) // same time, Canvas will handle duration
-      : icalDate(task.date);
-
-    const status  = task.done ? 'COMPLETED' : 'NEEDS-ACTION';
-    const cat     = task.cat && task.cat !== 'none' ? task.cat.toUpperCase() : '';
-
-    const lines = [
-      '\r\nBEGIN:VEVENT',
-      foldLine(`UID:${generateUID(task.id, task.date)}`),
-      `DTSTAMP:${now}`,
-      task.time
-        ? `DTSTART:${dtStart}`
-        : `DTSTART;VALUE=DATE:${dtStart}`,
-      task.time
-        ? `DTEND:${dtEnd}`
-        : `DTEND;VALUE=DATE:${icalDate(task.date)}`,
-      foldLine(`SUMMARY:${icalEscape(task.text)}`),
-      `STATUS:${status}`,
-      cat ? `CATEGORIES:${cat}` : '',
-      task.done ? `COMPLETED:${now}` : '',
-      `X-APPLE-SORT-ORDER:0`,
-      'END:VEVENT',
-    ].filter(Boolean).join('\r\n');
-
-    ical += lines;
-  }
-
-  ical += '\r\nEND:VCALENDAR';
+  const ical = buildCalendar(tasks || [], now, categoryLabels);
 
   res.setHeader('Content-Type', 'text/calendar; charset=utf-8');
   res.setHeader('Content-Disposition', 'inline; filename="progrex.ics"');
-  res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
-  res.status(200).send(ical);
-};
+  // The URL contains a secret token, so shared caches must not store it.
+  res.setHeader('Cache-Control', 'private, max-age=300');
+  res.status(200);
+  return req.method === 'HEAD' ? res.end() : res.send(ical);
+}
+
+module.exports = handler;
+module.exports.fetchTasks = fetchTasks;
+module.exports.sinceDate = sinceDate;

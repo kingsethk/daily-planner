@@ -5,7 +5,7 @@ const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
 // ── SYNC STATUS ───────────────────────────────────────────────────────────────
 let _online = navigator.onLine;
-window.addEventListener('online',  () => { _online = true;  syncPendingWrites(); showSyncStatus('Synced'); });
+window.addEventListener('online',  () => { _online = true;  syncPendingWrites(); });
 window.addEventListener('offline', () => { _online = false; showSyncStatus('Offline — saved locally'); });
 
 function showSyncStatus(msg) {
@@ -20,22 +20,120 @@ function showSyncStatus(msg) {
 // Pending writes queue for offline support
 const PENDING_KEY = 'progrex_pending';
 function getPending() { try { return JSON.parse(localStorage.getItem(PENDING_KEY) || '[]'); } catch(e) { return []; } }
-function addPending(op) { const q = getPending(); q.push(op); localStorage.setItem(PENDING_KEY, JSON.stringify(q)); }
-function clearPending() { localStorage.removeItem(PENDING_KEY); }
+function setPending(q) { try { if (q.length) localStorage.setItem(PENDING_KEY, JSON.stringify(q)); else localStorage.removeItem(PENDING_KEY); } catch(e) {} }
+function addPending(op) { const q = getPending(); q.push(op); setPending(q); }
+function clearPending() { try { localStorage.removeItem(PENDING_KEY); } catch(e) {} }
+
+// Ops the server keeps rejecting with a permanent error (constraint, RLS,
+// bad request) are moved here after MAX_TRIES so one bad row can't block the
+// whole queue. Network errors and transient server errors never count.
+const FAILED_KEY = 'progrex_failed';
+const MAX_TRIES = 5;
+function getFailed() { try { return JSON.parse(localStorage.getItem(FAILED_KEY) || '[]'); } catch(e) { return []; } }
+function failedCount() { return getFailed().length; }
+function parkFailed(op) {
+  try { const f = getFailed(); f.push(op); localStorage.setItem(FAILED_KEY, JSON.stringify(f)); } catch(e) {}
+}
+
+// Postgres classes 22 (bad data), 23 (constraint), 42 (permission/schema) and
+// PostgREST PGRST1xx/2xx (bad request/schema) fail the same way every time.
+// Anything else (5xx, network, PGRST301 expired JWT) is treated as transient.
+function isPermanentError(err) {
+  const code = String((err && err.code) || '');
+  return /^(22|23|42)/.test(code) || /^PGRST[12]\d\d$/.test(code);
+}
+
+// Runs one queued/immediate operation. Returns true on success.
+// supabase-js reports failures as { error } instead of throwing, so check both.
+async function runOp(op) {
+  try {
+    let res;
+    if (op.type === 'upsert') {
+      res = op.options ? await sb.from(op.table).upsert(op.data, op.options) : await sb.from(op.table).upsert(op.data);
+    } else if (op.type === 'delete') {
+      let q = sb.from(op.table).delete().eq('id', op.id);
+      if (op.userId) q = q.eq('user_id', op.userId);
+      res = await q;
+    } else {
+      return true; // unknown op: drop it
+    }
+    if (res && res.error) {
+      if (isPermanentError(res.error)) op.tries = (op.tries || 0) + 1;
+      return false;
+    }
+    return true;
+  } catch(e) {
+    return false;
+  }
+}
+
+// Retry the queue every 30s while it has ops and we are online.
+const RETRY_MS = 30000;
+let _retryTimer = null;
+let _syncing = false;
+function scheduleSync(delay) {
+  clearTimeout(_retryTimer);
+  _retryTimer = setTimeout(() => { _retryTimer = null; syncPendingWrites(); }, delay);
+}
+
+// Try the write now if online. If anything is already queued (or a sync is
+// running), queue behind it so writes always reach the server in order.
+let _inflight = 0; // direct writes still waiting on the server
+async function writeOrQueue(op, okMsg) {
+  if (_online && !_syncing && !_inflight && !getPending().length) {
+    _inflight++;
+    let ok;
+    try { ok = await runOp(op); } finally { _inflight--; }
+    if (ok) {
+      if (okMsg) showSyncStatus(okMsg);
+      // Writes queued while this one was in flight can go now
+      if (getPending().length) syncPendingWrites();
+      return true;
+    }
+    // Failed: put it AHEAD of anything queued while it was in flight,
+    // so the server still sees writes in the order the user made them.
+    setPending([op, ...getPending()]);
+    showSyncStatus('Sync failed — will retry');
+    scheduleSync(RETRY_MS);
+    return false;
+  }
+  addPending(op);
+  if (_online && !_inflight) syncPendingWrites(); // waits for an in-flight direct write
+  else showSyncStatus('Offline — saved locally');
+  return false;
+}
+
+function syncStatusText() {
+  const n = failedCount();
+  if (n) return `${n} change${n === 1 ? '' : 's'} failed to sync`;
+  return getPending().length ? 'Some changes not synced yet' : 'Synced ✓';
+}
 
 async function syncPendingWrites() {
+  if (_syncing || _inflight || !_online) return;
   const q = getPending();
   if (!q.length) return;
-  const user = await getUser();
-  if (!user) return;
-  for (const op of q) {
-    try {
-      if (op.type === 'upsert') await sb.from(op.table).upsert(op.data);
-      if (op.type === 'delete') await sb.from(op.table).delete().eq('id', op.id);
-    } catch(e) { return; } // stop on first failure, retry later
+  _syncing = true; // set before any await so two syncs never overlap
+  let stoppedOnFailure = false;
+  try {
+    const user = await getUser();
+    if (!user) { scheduleSync(RETRY_MS); return; } // auth check failed (e.g. network); keep retrying
+    let i = 0;
+    for (; i < q.length; i++) {
+      if (await runOp(q[i])) continue;
+      if ((q[i].tries || 0) >= MAX_TRIES) { parkFailed(q[i]); continue; }
+      stoppedOnFailure = true;
+      break; // stop on first failure, retry later
+    }
+    // Keep failed op and everything after it, plus anything queued meanwhile
+    const added = getPending().slice(q.length);
+    setPending([...q.slice(i), ...added]);
+    showSyncStatus(syncStatusText());
+  } finally {
+    _syncing = false;
   }
-  clearPending();
-  showSyncStatus('Synced ✓');
+  // Ops queued during the sync run right away; after a failure, back off.
+  if (getPending().length && _online) scheduleSync(stoppedOnFailure ? RETRY_MS : 0);
 }
 
 // ── USER ──────────────────────────────────────────────────────────────────────
@@ -77,20 +175,11 @@ async function dbSaveTask(date, task, userId) {
     recur_days: task.recurDays || [], auto_move: task.autoMove || false,
     updated_at: new Date().toISOString(),
   };
-  if (_online) {
-    const { error } = await sb.from('tasks').upsert(row);
-    if (!error) { showSyncStatus('Saved'); return; }
-  }
-  addPending({ type: 'upsert', table: 'tasks', data: row });
+  return writeOrQueue({ type: 'upsert', table: 'tasks', data: row }, 'Saved');
 }
 
 async function dbDeleteTask(taskId, userId) {
-  if (_online) {
-    await sb.from('tasks').delete().eq('id', taskId).eq('user_id', userId);
-    showSyncStatus('Deleted');
-  } else {
-    addPending({ type: 'delete', table: 'tasks', id: taskId });
-  }
+  return writeOrQueue({ type: 'delete', table: 'tasks', id: taskId, userId }, 'Deleted');
 }
 
 // ── GOALS ─────────────────────────────────────────────────────────────────────
@@ -111,24 +200,20 @@ async function dbLoadGoals() {
 
 async function dbSaveGoal(goal, userId) {
   const row = { id: goal.id, user_id: userId, text: goal.text, done: goal.done, deadline: goal.deadline || null };
-  if (_online) { await sb.from('goals').upsert(row); showSyncStatus('Saved'); }
-  else addPending({ type: 'upsert', table: 'goals', data: row });
+  return writeOrQueue({ type: 'upsert', table: 'goals', data: row }, 'Saved');
 }
 
 async function dbDeleteGoal(goalId, userId) {
-  if (_online) { await sb.from('goals').delete().eq('id', goalId).eq('user_id', userId); }
-  else addPending({ type: 'delete', table: 'goals', id: goalId });
+  return writeOrQueue({ type: 'delete', table: 'goals', id: goalId, userId });
 }
 
 async function dbSaveSubtask(subtask, goalId, userId) {
   const row = { id: subtask.id, goal_id: goalId, user_id: userId, text: subtask.text, done: subtask.done };
-  if (_online) { await sb.from('subtasks').upsert(row); }
-  else addPending({ type: 'upsert', table: 'subtasks', data: row });
+  return writeOrQueue({ type: 'upsert', table: 'subtasks', data: row });
 }
 
 async function dbDeleteSubtask(subtaskId, userId) {
-  if (_online) { await sb.from('subtasks').delete().eq('id', subtaskId).eq('user_id', userId); }
-  else addPending({ type: 'delete', table: 'subtasks', id: subtaskId });
+  return writeOrQueue({ type: 'delete', table: 'subtasks', id: subtaskId, userId });
 }
 
 // ── NOTES ─────────────────────────────────────────────────────────────────────
@@ -147,24 +232,20 @@ async function dbLoadNotes() {
 
 async function dbSaveNote(note, userId) {
   const row = { id: note.id, user_id: userId, title: note.title || 'Untitled', body: note.body || '', group_id: note.groupId || null, updated_at: new Date().toISOString() };
-  if (_online) { await sb.from('notes').upsert(row); }
-  else addPending({ type: 'upsert', table: 'notes', data: row });
+  return writeOrQueue({ type: 'upsert', table: 'notes', data: row });
 }
 
 async function dbDeleteNote(noteId, userId) {
-  if (_online) { await sb.from('notes').delete().eq('id', noteId).eq('user_id', userId); }
-  else addPending({ type: 'delete', table: 'notes', id: noteId });
+  return writeOrQueue({ type: 'delete', table: 'notes', id: noteId, userId });
 }
 
 async function dbSaveNoteGroup(group, userId) {
   const row = { id: group.id, user_id: userId, name: group.name };
-  if (_online) { await sb.from('note_groups').upsert(row); }
-  else addPending({ type: 'upsert', table: 'note_groups', data: row });
+  return writeOrQueue({ type: 'upsert', table: 'note_groups', data: row });
 }
 
 async function dbDeleteNoteGroup(groupId, userId) {
-  if (_online) { await sb.from('note_groups').delete().eq('id', groupId).eq('user_id', userId); }
-  else addPending({ type: 'delete', table: 'note_groups', id: groupId });
+  return writeOrQueue({ type: 'delete', table: 'note_groups', id: groupId, userId });
 }
 
 // ── JOURNAL ───────────────────────────────────────────────────────────────────
@@ -181,8 +262,7 @@ async function dbLoadJournal() {
 
 async function dbSaveJournal(date, body, userId) {
   const row = { user_id: userId, date, body, updated_at: new Date().toISOString() };
-  if (_online) { await sb.from('journal').upsert(row, { onConflict: 'user_id,date' }); }
-  else addPending({ type: 'upsert', table: 'journal', data: row });
+  return writeOrQueue({ type: 'upsert', table: 'journal', data: row, options: { onConflict: 'user_id,date' } });
 }
 
 // ── CATEGORIES ────────────────────────────────────────────────────────────────
@@ -198,16 +278,15 @@ async function dbLoadCategories() {
 
 async function dbSaveCategory(cat, userId) {
   const row = { id: cat.id, user_id: userId, label: cat.label, color: cat.color };
-  if (_online) { await sb.from('categories').upsert(row); }
-  else addPending({ type: 'upsert', table: 'categories', data: row });
+  return writeOrQueue({ type: 'upsert', table: 'categories', data: row });
 }
 
 async function dbDeleteCategory(catId, userId) {
-  if (_online) { await sb.from('categories').delete().eq('id', catId).eq('user_id', userId); }
-  else addPending({ type: 'delete', table: 'categories', id: catId });
+  return writeOrQueue({ type: 'delete', table: 'categories', id: catId, userId });
 }
 
 // ── WIDGET LAYOUT ─────────────────────────────────────────────────────────────
+// Best-effort: layout is also kept in localStorage, so a failed save is not queued.
 async function dbSaveWidgetLayout(layout, userId) {
   const row = { user_id: userId, layout, updated_at: new Date().toISOString() };
   if (_online) { await sb.from('widget_layouts').upsert(row, { onConflict: 'user_id' }); }
@@ -217,8 +296,19 @@ async function dbLoadWidgetLayout() {
   if (!_online) return null;
   const user = await getUser();
   if (!user) return null;
-  const { data } = await sb.from('widget_layouts').select('layout').eq('user_id', user.id).single();
+  const { data } = await sb.from('widget_layouts').select('layout').eq('user_id', user.id).maybeSingle();
   return data?.layout || null;
+}
+
+// ── CLEAR ALL (Settings → Danger Zone) ───────────────────────────────────────
+// Deletes every row this user owns. Returns the tables that failed.
+async function dbDeleteAllUserData(userId) {
+  const tables = ['subtasks', 'goals', 'tasks', 'notes', 'note_groups', 'journal', 'categories', 'widget_layouts', 'calendar_tokens'];
+  const results = await Promise.all(tables.map(async t => {
+    try { const { error } = await sb.from(t).delete().eq('user_id', userId); return error ? t : null; }
+    catch(e) { return t; }
+  }));
+  return results.filter(Boolean); // tables that failed
 }
 
 // ── LOAD ALL (called on login) ────────────────────────────────────────────────

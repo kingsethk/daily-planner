@@ -4,5 +4,8 @@
   "description": "Progrex daily planner",
   "dependencies": {
     "@supabase/supabase-js": "^2.0.0"
+  },
+  "scripts": {
+    "test": "node tests/ical.test.js"
   }
 }
