@@ -6,6 +6,35 @@ const { createClient } = require('@supabase/supabase-js');
 const { buildCalendar } = require('../_lib/ical');
 
 const TOKEN_RE = /^[a-f0-9]{64}$/i;
+const PAGE_SIZE = 1000;        // Supabase returns at most 1000 rows per request
+const PAST_DAYS = 60;          // older tasks are left out of the feed
+const MAX_PAGES = 50;          // safety stop (50,000 tasks)
+
+// YYYY-MM-DD for N days before now (UTC). Task dates are YYYY-MM-DD strings,
+// so a plain string comparison selects everything on or after it.
+function sinceDate(now, days) {
+  const d = new Date(now.getTime() - days * 86400000);
+  return d.toISOString().slice(0, 10);
+}
+
+async function fetchTasks(sb, userId, since) {
+  const all = [];
+  for (let page = 0; page < MAX_PAGES; page++) {
+    const from = page * PAGE_SIZE;
+    const { data, error } = await sb
+      .from('tasks')
+      .select('id, date, time, text, done, cat')
+      .eq('user_id', userId)
+      .gte('date', since)
+      .order('date', { ascending: true })
+      .order('id', { ascending: true })
+      .range(from, from + PAGE_SIZE - 1);
+    if (error) return { error };
+    all.push(...(data || []));
+    if (!data || data.length < PAGE_SIZE) break;
+  }
+  return { data: all };
+}
 
 function getToken(req) {
   let token = req.query && req.query.token;
@@ -24,7 +53,7 @@ function sendText(req, res, status, body) {
   return req.method === 'HEAD' ? res.end() : res.send(body);
 }
 
-module.exports = async function handler(req, res) {
+async function handler(req, res) {
   if (req.method !== 'GET' && req.method !== 'HEAD') {
     res.setHeader('Allow', 'GET, HEAD');
     return sendText(req, res, 405, 'Method not allowed');
@@ -56,15 +85,17 @@ module.exports = async function handler(req, res) {
   if (tokenErr) return sendText(req, res, 500, 'Error looking up calendar token');
   if (!tokenRow) return sendText(req, res, 404, 'Invalid or expired calendar token');
 
-  const { data: tasks, error: tasksErr } = await sb
-    .from('tasks')
-    .select('id, date, time, text, done, cat')
-    .eq('user_id', tokenRow.user_id)
-    .order('date', { ascending: true });
-
+  const now = new Date();
+  const { data: tasks, error: tasksErr } = await fetchTasks(sb, tokenRow.user_id, sinceDate(now, PAST_DAYS));
   if (tasksErr) return sendText(req, res, 500, 'Error fetching tasks');
 
-  const ical = buildCalendar(tasks || [], new Date());
+  // Labels for the user's own categories. If this lookup fails the feed still
+  // works; custom categories are just left off the events.
+  const categoryLabels = {};
+  const { data: cats } = await sb.from('categories').select('id, label').eq('user_id', tokenRow.user_id);
+  for (const c of cats || []) categoryLabels[c.id] = c.label;
+
+  const ical = buildCalendar(tasks || [], now, categoryLabels);
 
   res.setHeader('Content-Type', 'text/calendar; charset=utf-8');
   res.setHeader('Content-Disposition', 'inline; filename="progrex.ics"');
@@ -72,4 +103,8 @@ module.exports = async function handler(req, res) {
   res.setHeader('Cache-Control', 'private, max-age=300');
   res.status(200);
   return req.method === 'HEAD' ? res.end() : res.send(ical);
-};
+}
+
+module.exports = handler;
+module.exports.fetchTasks = fetchTasks;
+module.exports.sinceDate = sinceDate;

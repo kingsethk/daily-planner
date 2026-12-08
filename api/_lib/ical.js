@@ -89,7 +89,17 @@ function uidFor(task, dateStr) {
   return `${id || 'task'}-${dateStr.replace(/-/g, '')}@progrex.app`;
 }
 
-function eventLines(task, stamp) {
+// Built-in category ids from the app (js/app.js BUILTIN_CATS) and their labels.
+const BUILTIN_CATEGORY_LABELS = { work: 'Work', personal: 'Personal', health: 'Health', finance: 'Finance' };
+
+function categoryLabel(cat, labels) {
+  if (!cat || cat === 'none') return null;
+  const key = String(cat);
+  if (labels && Object.prototype.hasOwnProperty.call(labels, key)) return labels[key] || null;
+  return BUILTIN_CATEGORY_LABELS[key] || null; // unknown ids are omitted
+}
+
+function eventLines(task, stamp, labels) {
   const date = parseDate(task.date);
   if (!date) return null;
   const time = parseTime(task.time);
@@ -106,14 +116,17 @@ function eventLines(task, stamp) {
   const summary = (task.done ? '✓ ' : '') + (task.text || 'Untitled task');
   lines.push(`SUMMARY:${escapeText(summary)}`);
   lines.push('STATUS:CONFIRMED');
-  if (task.cat && task.cat !== 'none') lines.push(`CATEGORIES:${escapeText(String(task.cat))}`);
+  const label = categoryLabel(task.cat, labels);
+  if (label) lines.push(`CATEGORIES:${escapeText(label)}`);
   lines.push('END:VEVENT');
   return lines;
 }
 
 // tasks: rows from the `tasks` table ({id, date, time, text, done, cat, ...})
 // now:   Date used for DTSTAMP (injected for testability)
-function buildCalendar(tasks, now = new Date()) {
+// categoryLabels: optional { [customCategoryId]: label } for the user's own
+//   categories; built-in ids (work, personal, ...) are always known.
+function buildCalendar(tasks, now = new Date(), categoryLabels = {}) {
   const stamp = fmtUtcStamp(now);
   const lines = [
     'BEGIN:VCALENDAR',
@@ -128,11 +141,11 @@ function buildCalendar(tasks, now = new Date()) {
     'X-PUBLISHED-TTL:PT1H',
   ];
   for (const task of tasks || []) {
-    const ev = task && eventLines(task, stamp);
+    const ev = task && eventLines(task, stamp, categoryLabels);
     if (ev) lines.push(...ev);
   }
   lines.push('END:VCALENDAR');
   return lines.map(foldLine).join(CRLF) + CRLF;
 }
 
-module.exports = { buildCalendar, escapeText, foldLine, parseDate, parseTime };
+module.exports = { buildCalendar, escapeText, foldLine, parseDate, parseTime, categoryLabel };

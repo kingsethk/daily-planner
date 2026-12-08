@@ -79,10 +79,21 @@ test('text escaping per RFC 5545', () => {
   assert.ok(flat.includes('commas\\, semicolons\\; backslash \\\\ newline\\nsecond line'));
 });
 
-test('categories only when set', () => {
-  assert.ok(flat.includes('CATEGORIES:work'));
-  assert.ok(flat.includes('CATEGORIES:personal'));
+test('categories only when set, shown by label', () => {
+  assert.ok(flat.includes('CATEGORIES:Work'));
+  assert.ok(flat.includes('CATEGORIES:Personal'));
+  assert.ok(!flat.includes('CATEGORIES:work'));
   assert.strictEqual((flat.match(/^CATEGORIES:/gm) || []).length, 2);
+});
+
+test('custom category ids map to their labels; unknown ids are omitted', () => {
+  const tasks = [
+    { id: 'a', date: '2026-12-10', time: null, text: 'Custom', done: false, cat: 'c-123' },
+    { id: 'b', date: '2026-12-10', time: null, text: 'Unknown', done: false, cat: 'c-999' },
+  ];
+  const out = buildCalendar(tasks, new Date(0), { 'c-123': 'Side, project' });
+  assert.ok(out.includes('CATEGORIES:Side\\, project'));
+  assert.strictEqual((out.match(/CATEGORIES:/g) || []).length, 1);
 });
 
 test('malformed dates are skipped', () => {
