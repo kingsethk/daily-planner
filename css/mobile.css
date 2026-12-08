@@ -1,0 +1,116 @@
+/* mobile.css — calendar chips, support banner, bottom nav and the phone layout.
+   Loaded after style.css. Phone breakpoint: 700px (matches isPhone() in ui.js). */
+
+[hidden]{display:none !important;}
+
+/* ── SMALL CALENDAR: colored task chips ─────────────────────────────────── */
+.cal-day{display:flex;flex-direction:column;align-items:center;gap:2px;min-height:34px;}
+.cal-day.has-tasks::before{display:none;}            /* replaced by colored chips */
+.cal-day-num{line-height:1.3;}
+.cal-chips{display:flex;gap:2px;height:5px;align-items:center;justify-content:center;}
+.cal-chip{width:5px;height:5px;border-radius:50%;flex-shrink:0;}
+.cal-chip.done{opacity:0.35;}
+.cal-chip-more{font-size:8px;line-height:5px;color:var(--text3);font-weight:700;}
+button.cal-month-lbl{background:none;border:none;font-family:inherit;cursor:pointer;padding:4px 8px;border-radius:var(--radius-sm);}
+button.cal-month-lbl:hover{background:var(--bg3);}
+button.cal-month-lbl:focus-visible,.cal-pullup:focus-visible,.bnav-tab:focus-visible{outline:2px solid var(--work);outline-offset:2px;}
+
+/* "Pull up" handle under the small calendar */
+.cal-pullup{display:flex;flex-direction:column;align-items:center;gap:5px;width:100%;margin-top:12px;padding:8px 0 2px;background:none;border:none;border-top:0.5px solid var(--border);cursor:pointer;font-family:inherit;font-size:11px;font-weight:500;color:var(--text3);}
+.cal-pullup:hover{color:var(--text);}
+.cal-pullup-bar{width:36px;height:4px;border-radius:2px;background:var(--border3);}
+
+/* ── FULL CALENDAR ───────────────────────────────────────────────────────── */
+.cal-pop-handle{display:none;}
+.cal-pop-add{display:flex;align-items:center;gap:8px;padding:10px 20px;border-bottom:0.5px solid var(--border);background:var(--work-bg);flex-shrink:0;}
+.cal-pop-add-lbl{font-size:13px;font-weight:600;color:var(--work);white-space:nowrap;}
+.cal-pop-add .inp{flex:1;min-width:0;background:var(--bg2);}
+.cal-pop-add-hint{opacity:0;font-size:14px;color:var(--work);font-weight:600;transition:opacity 0.1s;}
+.cal-pop-cell:hover .cal-pop-add-hint{opacity:1;}
+.cal-pop-task-pill{border-radius:4px;}
+.cal-pop-pill-time{font-weight:600;opacity:0.8;}
+button.cal-pop-week-header{font-family:inherit;cursor:pointer;border-top:none;border-left:none;}
+button.cal-pop-week-header:hover{color:var(--text);}
+.cal-pop-hour-cell{cursor:pointer;}
+.cal-pop-hour-cell:hover{background:var(--bg3);}
+.cal-pop-hour-task{cursor:pointer;}
+.cal-pop-hour-task.done-pill{opacity:0.5;text-decoration:line-through;}
+
+/* ── SUPPORT BANNER ──────────────────────────────────────────────────────── */
+.support-banner{display:flex;align-items:center;gap:10px;padding:7px 16px;background:var(--work-bg);border-bottom:0.5px solid var(--border);font-size:13px;color:var(--text2);}
+.support-banner-text{flex:1;min-width:0;}
+.support-banner-link{color:var(--work);font-weight:600;text-decoration:none;white-space:nowrap;}
+.support-banner-link:hover{text-decoration:underline;}
+.support-banner-close{background:none;border:none;color:var(--text3);cursor:pointer;font-size:13px;padding:4px 8px;border-radius:var(--radius-sm);}
+.support-banner-close:hover{background:var(--bg3);color:var(--text);}
+
+/* ── BOTTOM NAV (phones only) ────────────────────────────────────────────── */
+.bottom-nav{display:none;}
+
+@media (max-width:700px){
+  html,body{overflow-x:hidden;}
+  body{-webkit-text-size-adjust:100%;}
+
+  /* Top bar: logo + settings only; pages move to the bottom bar */
+  nav{padding:10px max(14px,env(safe-area-inset-right)) 10px max(14px,env(safe-area-inset-left));gap:8px;}
+  nav .nav-tabs{display:none;}
+  #user-email,#donate-trigger{display:none !important;}
+  .nav-right{gap:6px;}
+  .support-banner{padding-left:max(14px,env(safe-area-inset-left));padding-right:max(8px,env(safe-area-inset-right));}
+
+  .bottom-nav{display:flex;position:fixed;left:0;right:0;bottom:0;z-index:250;background:var(--bg2);border-top:0.5px solid var(--border2);box-shadow:0 -2px 10px rgba(0,0,0,0.06);padding:4px max(4px,env(safe-area-inset-right)) calc(4px + env(safe-area-inset-bottom)) max(4px,env(safe-area-inset-left));}
+  .bnav-tab{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-height:52px;background:none;border:none;border-radius:var(--radius-sm);font-family:inherit;font-size:11px;font-weight:500;color:var(--text3);cursor:pointer;}
+  .bnav-icon{font-size:18px;line-height:1;}
+  .bnav-tab.active{color:var(--work);background:var(--work-bg);}
+
+  /* Leave room for the bottom bar */
+  .page{padding:14px max(12px,env(safe-area-inset-left)) calc(84px + env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-right));}
+  #page-notes.active{padding-bottom:calc(64px + env(safe-area-inset-bottom));}
+  .notes-outer{height:calc(100vh - 120px - env(safe-area-inset-bottom));}
+  .sync-status{bottom:calc(72px + env(safe-area-inset-bottom)) !important;}
+
+  /* Widgets stack full-width; no dragging or resizing */
+  #planner-canvas{display:flex;flex-direction:column;gap:12px;min-height:0;}
+  .widget{position:static !important;width:auto !important;height:auto !important;min-width:0 !important;left:auto !important;top:auto !important;}
+  .widget-header{cursor:default;}
+  .widget-body{height:auto !important;overflow:visible !important;}
+  .resize-handle{display:none !important;}
+
+  /* Tap targets: at least 44px */
+  .btn,.nav-icon-btn,.cal-nav-btn,.widget-collapse,.widget-expand,.auth-link,button.cal-month-lbl{min-height:44px;}
+  .cal-nav-btn,.widget-collapse{min-width:44px;}
+  .cal-day{min-height:44px;justify-content:center;font-size:14px;}
+  .inp,input[type="text"],input[type="email"],input[type="password"],input[type="date"],textarea,select{font-size:16px;} /* stops iOS zoom on focus */
+
+  /* Modals and the settings panel go full-screen */
+  .modal-backdrop{align-items:stretch;}
+  .modal{width:100% !important;max-width:100% !important;min-height:100%;border-radius:0;padding:20px max(16px,env(safe-area-inset-left)) calc(20px + env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-right));overflow-y:auto;}
+  .settings-panel{width:100% !important;border-left:none;}
+
+  /* Full calendar becomes a slide-up sheet */
+  #cal-popout-modal.sheet{align-items:flex-end !important;}
+  #cal-popout-modal.sheet .cal-pop-panel{height:92vh !important;height:92dvh !important;border-radius:16px 16px 0 0;box-shadow:var(--shadow-lg);transition:transform 0.22s ease;padding-bottom:env(safe-area-inset-bottom);}
+  #cal-popout-modal.sheet.open .cal-pop-panel{animation:calSheetUp 0.25s ease;}
+  .cal-pop-handle{display:flex;justify-content:center;align-items:center;width:100%;min-height:28px;padding:10px 0 6px;background:none;border:none;cursor:grab;flex-shrink:0;touch-action:none;}
+  .cal-pop-handle span{width:40px;height:5px;border-radius:3px;background:var(--border3);}
+  .cal-pop-toolbar{flex-wrap:wrap;gap:8px !important;padding:6px 12px 10px !important;}
+  .cal-pop-logo,.cal-pop-btn-word{display:none;}
+  .cal-pop-nav{flex:1;min-width:0;justify-content:space-between;}
+  #cal-pop-month-lbl{min-width:0 !important;font-size:14px !important;}
+  .cal-pop-views{margin-left:0 !important;width:100%;}
+  .cal-pop-views .btn{flex:1;justify-content:center;}
+  .cal-pop-add{padding:8px 12px;flex-wrap:wrap;}
+  .cal-pop-add-lbl{width:100%;}
+  .cal-pop-cell{min-height:64px;padding:4px 3px;}
+  .cal-pop-task-pill{font-size:10px;padding:1px 4px;}
+  .cal-pop-pill-time{display:none;}
+  .cal-pop-day-name{font-size:10px;}
+  .cal-pop-week-grid{grid-template-columns:40px repeat(7,minmax(44px,1fr));min-width:360px;}
+}
+
+@keyframes calSheetUp{from{transform:translateY(100%);}to{transform:translateY(0);}}
+
+@media (prefers-reduced-motion:reduce){
+  #cal-popout-modal.sheet.open .cal-pop-panel{animation:none;}
+  #cal-popout-modal.sheet .cal-pop-panel{transition:none;}
+}

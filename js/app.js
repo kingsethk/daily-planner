@@ -421,13 +421,60 @@ function saveWidgets(){
 }
 
 // ── INACTIVITY REFRESH ────────────────────────────────────────────────────────
-let _inactivityTimer=null;
+// After 45 minutes idle, or when the tab comes back after being hidden, quietly
+// re-sync with the server and redraw — no page reload, so nothing typed is lost.
+let _inactivityTimer=null,_quietRefreshing=false,_hiddenAt=0;
 const INACTIVITY_MS=45*60*1000;
+const HIDDEN_REFRESH_MS=60*1000; // only refresh on return if hidden at least this long
+
+function isUserEditing(){
+  const a=document.activeElement;if(!a)return false;
+  const tag=String(a.tagName||'').toLowerCase();
+  if(tag==='input'||tag==='textarea'||tag==='select')return true;
+  if(a.isContentEditable)return true;
+  // An open modal (goal editor, calendar add bar) counts as editing too
+  return !!document.querySelector('.modal-backdrop.open .modal');
+}
+
+async function quietRefresh(){
+  if(_quietRefreshing||!S.userId||!_eventsBound||!navigator.onLine)return;
+  if(isUserEditing()){resetInactivityTimer();return;}
+  _quietRefreshing=true;
+  try{
+    await syncPendingWrites();
+    // Unsynced local changes would be overwritten by older server data: skip this round
+    if(getPending().length||(typeof _inflight!=='undefined'&&_inflight>0))return;
+    const remote=await dbLoadAll();
+    if(isUserEditing()||getPending().length)return; // user started typing meanwhile
+    if(Object.keys(remote.tasks).length>0)S.tasks=remote.tasks;
+    if(remote.goals.length>0)S.goals=remote.goals;
+    // Notes and journal only when their page isn't open, so an open editor is never replaced
+    const notesOpen=document.getElementById('page-notes')?.classList.contains('active');
+    const journalOpen=document.getElementById('page-journal')?.classList.contains('active');
+    if(!notesOpen&&remote.notes.length>0){S.notes=remote.notes;S.noteGroups=remote.noteGroups;}
+    if(!journalOpen&&Object.keys(remote.journal).length>0)S.journal=remote.journal;
+    if(remote.customCats.length>0)S.customCats=remote.customCats;
+    saveLocal();
+    injectCatStyles();renderTasksWidget();renderCalWidget();renderGoalsWidget();
+    showSyncStatus(syncStatusText());
+  }catch(e){
+    // Network hiccup: keep what's on screen, try again later
+  }finally{
+    _quietRefreshing=false;
+    resetInactivityTimer();
+  }
+}
+
 function resetInactivityTimer(){
   clearTimeout(_inactivityTimer);
-  _inactivityTimer=setTimeout(()=>{saveLocal();location.reload();},INACTIVITY_MS);
+  _inactivityTimer=setTimeout(quietRefresh,INACTIVITY_MS);
 }
 ['mousemove','keydown','click','scroll','touchstart'].forEach(evt=>document.addEventListener(evt,resetInactivityTimer,{passive:true}));
+document.addEventListener('visibilitychange',()=>{
+  if(document.visibilityState==='hidden'){_hiddenAt=Date.now();return;}
+  if(_hiddenAt&&Date.now()-_hiddenAt>=HIDDEN_REFRESH_MS)quietRefresh();
+  _hiddenAt=0;
+});
 resetInactivityTimer();
 
 // ── PAGE INIT ─────────────────────────────────────────────────────────────────

@@ -2,12 +2,13 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8"/>
-<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"/>
 <title>Progrex</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"/>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Syne:wght@700&display=swap" rel="stylesheet"/>
 <link rel="stylesheet" href="css/style.css"/>
 <link rel="stylesheet" href="css/tasks.css"/>
+<link rel="stylesheet" href="css/mobile.css"/>
 </head>
 <body>
 
@@ -108,6 +109,13 @@
 
 <!-- ── APP SCREEN ── -->
 <div id="app-screen" style="display:none;">
+
+  <!-- SUPPORT BANNER (dismissible; returns after 30 days) -->
+  <div class="support-banner" id="support-banner" hidden>
+    <span class="support-banner-text">&#9829; Progrex is free and built by a student.</span>
+    <a class="support-banner-link" id="support-banner-link" href="#" target="_blank" rel="noopener">Support it</a>
+    <button class="support-banner-close" id="support-banner-close" aria-label="Dismiss">&#10005;</button>
+  </div>
 
   <nav>
     <div class="logo">progrex<span>.</span></div>
@@ -227,22 +235,29 @@
     <div class="settings-body" id="settings-body"></div>
   </div>
 
-  <!-- CALENDAR POPOUT -->
+  <!-- CALENDAR POPOUT (full screen on desktop, slide-up sheet on phones) -->
   <div class="modal-backdrop" id="cal-popout-modal" style="z-index:600;align-items:stretch;padding:0;">
-    <div style="background:var(--bg2);width:100%;height:100%;display:flex;flex-direction:column;overflow:hidden;">
-      <div style="display:flex;align-items:center;gap:12px;padding:14px 20px;border-bottom:0.5px solid var(--border);background:var(--bg2);flex-shrink:0;">
-        <div class="logo" style="font-size:16px;">progrex<span style="color:var(--work)">.</span></div>
-        <div style="display:flex;gap:8px;align-items:center;">
-          <button class="btn" id="cal-pop-prev">&#8249; Prev</button>
+    <div class="cal-pop-panel" id="cal-pop-panel" style="background:var(--bg2);width:100%;height:100%;display:flex;flex-direction:column;overflow:hidden;">
+      <button class="cal-pop-handle" id="cal-pop-handle" aria-label="Close calendar"><span></span></button>
+      <div class="cal-pop-toolbar" style="display:flex;align-items:center;gap:12px;padding:14px 20px;border-bottom:0.5px solid var(--border);background:var(--bg2);flex-shrink:0;">
+        <div class="logo cal-pop-logo" style="font-size:16px;">progrex<span style="color:var(--work)">.</span></div>
+        <div class="cal-pop-nav" style="display:flex;gap:8px;align-items:center;">
+          <button class="btn" id="cal-pop-prev" aria-label="Previous">&#8249;<span class="cal-pop-btn-word"> Prev</span></button>
           <span id="cal-pop-month-lbl" style="font-size:15px;font-weight:600;color:var(--text);min-width:140px;text-align:center;"></span>
-          <button class="btn" id="cal-pop-next">Next &#8250;</button>
+          <button class="btn" id="cal-pop-next" aria-label="Next"><span class="cal-pop-btn-word">Next </span>&#8250;</button>
           <button class="btn" id="cal-pop-today" style="margin-left:4px;">Today</button>
         </div>
-        <div style="margin-left:auto;display:flex;gap:8px;">
+        <div class="cal-pop-views" style="margin-left:auto;display:flex;gap:8px;">
           <button class="btn" id="cal-pop-view-month">Month</button>
           <button class="btn" id="cal-pop-view-week">Week</button>
-          <button class="btn ghost" id="cal-popout-close">&#10005; Close</button>
+          <button class="btn ghost" id="cal-popout-close" aria-label="Close">&#10005;<span class="cal-pop-btn-word"> Close</span></button>
         </div>
+      </div>
+      <div class="cal-pop-add" id="cal-pop-add" hidden>
+        <span class="cal-pop-add-lbl" id="cal-pop-add-lbl"></span>
+        <input class="inp" type="text" id="cal-pop-add-inp" placeholder="Add a task" maxlength="300" aria-label="New task"/>
+        <button class="btn primary" id="cal-pop-add-btn">Add</button>
+        <button class="btn ghost" id="cal-pop-add-close" aria-label="Cancel">&#10005;</button>
       </div>
       <div id="cal-pop-body" style="flex:1;overflow:auto;"></div>
     </div>
@@ -280,6 +295,14 @@
 
   <!-- SYNC STATUS -->
   <div class="sync-status" id="sync-status"></div>
+
+  <!-- BOTTOM NAV (phones) -->
+  <div class="bottom-nav" role="navigation" aria-label="Pages">
+    <button class="bnav-tab active" data-page="planner"><span class="bnav-icon" aria-hidden="true">&#9638;</span>Planner</button>
+    <button class="bnav-tab" data-page="journal"><span class="bnav-icon" aria-hidden="true">&#9998;</span>Journal</button>
+    <button class="bnav-tab" data-page="notes"><span class="bnav-icon" aria-hidden="true">&#9776;</span>Notes</button>
+    <button class="bnav-tab" data-action="settings"><span class="bnav-icon" aria-hidden="true">&#9881;</span>Settings</button>
+  </div>
 
 </div><!-- end app-screen -->
 
