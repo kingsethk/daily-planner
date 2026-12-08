@@ -7,7 +7,9 @@
 
 const G = {
   loaded: false, loading: null, error: '',
-  groups: [],          // [{id,name,kind,description,color,invite_code,role}]
+  groups: [],          // [{id,name,kind,description,color,role}]
+  invites: [],         // email invites waiting for me: [{group_id,name,kind,color,invited_by_name}]
+  codes: {},           // gid -> invite code (leaders only)
   tasks: [],           // group_tasks rows for upcoming dates, all my groups
   done: new Set(),     // task ids I've ticked off
   members: {},         // gid -> [{user_id,role,display_name,joined_at}]
@@ -25,7 +27,8 @@ const safeColor = c => (/^#[0-9a-fA-F]{6}$/.test(c || '') ? c : '#6366f1');
   try {
     const code = new URLSearchParams(location.search).get('join');
     if (code) {
-      sessionStorage.setItem('progrex_join', code.trim().toUpperCase().slice(0, 12));
+      // localStorage (not sessionStorage): a sign-up/magic-link email opens a new tab
+      localStorage.setItem('progrex_join', JSON.stringify({ code: code.trim().toUpperCase().slice(0, 12), at: Date.now() }));
       const u = new URL(location.href); u.searchParams.delete('join');
       history.replaceState(null, '', u.pathname + u.search + u.hash);
     }
@@ -43,14 +46,19 @@ function isGroupTaskOver(t, now = new Date()) {
 }
 
 // ── Load ─────────────────────────────────────────────────────────────────────
-async function loadGroups() {
-  if (!S.userId || !navigator.onLine) return;
-  if (G.loading) return G.loading;
+// force: wait for a load already running, then load again (after a change,
+// so an older in-flight result can't overwrite it).
+async function loadGroups(force) {
+  if (!S.userId) return;
+  if (!navigator.onLine) { if (!G.loaded) { G.error = 'network'; refreshGroupViews(); } return; }
+  if (G.loading) { if (!force) return G.loading; try { await G.loading; } catch (e) {} if (G.loading) return G.loading; }
   G.loading = (async () => {
     try {
       const { data: mem, error } = await sb.from('group_members')
-        .select('role, group:groups(id,name,kind,description,color,invite_code)').eq('user_id', S.userId);
+        .select('role, group:groups(id,name,kind,description,color)').eq('user_id', S.userId);
       if (error) throw error;
+      const { data: inv } = await sb.rpc('my_invites');
+      G.invites = inv || [];
       G.groups = (mem || []).filter(m => m.group).map(m => ({ ...m.group, role: m.role }))
         .sort((a, b) => a.name.localeCompare(b.name));
       const ids = G.groups.map(g => g.id);
@@ -86,14 +94,23 @@ async function loadGroups() {
 function refreshGroupViews() {
   renderGroupTasksSection();
   if (document.getElementById('cal-popout-modal')?.classList.contains('open') && typeof _calPopView !== 'undefined' && _calPopView === 'day') renderCalPopout();
-  if (document.getElementById('page-groups')?.classList.contains('active')) renderGroupsPage();
+  if (document.getElementById('page-groups')?.classList.contains('active') && !groupsPageBusy()) renderGroupsPage();
+}
+// Typing in a form on the groups page? Then background updates wait.
+function groupsPageBusy() {
+  const root = document.getElementById('groups-root'); if (!root) return false;
+  const a = document.activeElement;
+  if (a && root.contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) return true;
+  const add = root.querySelector('#g-add');
+  return !!(add && !add.hidden);
 }
 
 async function handlePendingInvite() {
   let code = null;
-  try { code = sessionStorage.getItem('progrex_join'); } catch (e) {}
-  if (!code || !S.userId || G.error === 'setup') return;
-  try { sessionStorage.removeItem('progrex_join'); } catch (e) {}
+  try { const v = JSON.parse(localStorage.getItem('progrex_join') || 'null'); if (v && v.code && Date.now() - v.at < 24 * 3600e3) code = v.code; } catch (e) {}
+  if (!S.userId || G.error === 'setup' || !G.loaded) return;
+  try { localStorage.removeItem('progrex_join'); } catch (e) {}
+  if (!code) return;
   if (!confirm(`Join the group with invite code ${code}?`)) return;
   await groupAction(async () => {
     const { data, error } = await sb.rpc('join_group_by_code', { p_code: code });
@@ -200,7 +217,7 @@ async function groupAction(fn, okMsg) {
   try {
     await fn();
     G.msg = okMsg || ''; G.msgKind = 'ok';
-    await loadGroups();
+    await loadGroups(true);
     if (G.activeId && G.view === 'group') await loadGroupDetail(G.activeId);
     return true;
   } catch (e) {
@@ -216,9 +233,21 @@ async function loadGroupDetail(gid) {
     sb.from('group_task_done').select('task_id').eq('group_id', gid),
   ]);
   G.members[gid] = mem || [];
+  if (groupById(gid)?.role === 'leader') {
+    const { data: code } = await sb.rpc('get_invite_code', { p_group_id: gid });
+    if (code) G.codes[gid] = code;
+  }
   const c = {}; (done || []).forEach(d => { c[d.task_id] = (c[d.task_id] || 0) + 1; });
   G.doneBy[gid] = c;
-  if (document.getElementById('page-groups')?.classList.contains('active')) renderGroupsPage();
+  if (document.getElementById('page-groups')?.classList.contains('active') && !groupsPageBusy()) renderGroupsPage();
+}
+// Typing in a form on the groups page? Then background updates wait.
+function groupsPageBusy() {
+  const root = document.getElementById('groups-root'); if (!root) return false;
+  const a = document.activeElement;
+  if (a && root.contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) return true;
+  const add = root.querySelector('#g-add');
+  return !!(add && !add.hidden);
 }
 
 // ── Groups page ──────────────────────────────────────────────────────────────
@@ -242,7 +271,10 @@ function renderGroupsPage() {
         <button class="btn sm" data-gview="join">Join with code</button>
         <button class="btn sm" data-gview="clubs">Find clubs</button>
       </div>
-      <div class="groups-list">${list || '<div class="groups-side-empty">You’re not in any groups yet.</div>'}</div>
+      ${G.invites.length ? `<div class="g-invites"><div class="g-invites-head">Invitations</div>${G.invites.map(i => `<div class="g-invite-item"><span class="g-dot" style="background:${safeColor(i.color)}"></span>
+        <span class="g-item-main"><span class="g-item-name">${esc(i.name)}</span><span class="g-item-sub">${i.kind === 'club' ? 'Club' : 'Group'} · from ${esc(i.invited_by_name)}</span></span>
+        <button class="btn primary sm" data-gaccept="${esc(i.group_id)}">Join</button><button class="g-icon-btn" data-gdecline="${esc(i.group_id)}" aria-label="Decline invite" title="Decline">&#10005;</button></div>`).join('')}</div>` : ''}
+      <div class="groups-list">${list || '<div class="groups-side-empty">You\u2019re not in any groups yet.</div>'}</div>
     </aside>
     <section class="groups-main">${G.view !== 'home' ? '<button class="btn ghost sm g-back" data-gview="home">&#8249; All groups</button>' : ''}${groupsMainHTML()}</section>
   </div>`;
@@ -256,7 +288,7 @@ function groupsMainHTML() {
     <label class="composer-field"><span class="add-label">Name</span><input class="inp" id="g-new-name" maxlength="60" placeholder="e.g. Chemistry study group"/></label>
     <div class="composer-field"><span class="add-label">Type</span>
       <div class="g-kind">
-        <label class="g-kind-opt"><input type="radio" name="g-kind" value="group" checked/><span><strong>Group</strong> · private. People join with your invite link or code, or you add them by email.</span></label>
+        <label class="g-kind-opt"><input type="radio" name="g-kind" value="group" checked/><span><strong>Group</strong> · private. People join with your invite link or code, or accept an email invite from you.</span></label>
         <label class="g-kind-opt"><input type="radio" name="g-kind" value="club"/><span><strong>Club</strong> · public. Anyone on Progrex can find it and join.</span></label>
       </div></div>
     <label class="composer-field"><span class="add-label">Description (optional)</span><textarea class="inp" id="g-new-desc" rows="2" maxlength="500"></textarea></label>
@@ -271,7 +303,7 @@ function groupsMainHTML() {
       <span class="g-item-main"><span class="g-item-name">${esc(c.name)}</span><span class="g-item-sub">${c.member_count} member${c.member_count == 1 ? '' : 's'}${c.description ? ' · ' + esc(c.description.slice(0, 90)) : ''}</span></span>
       ${c.is_member ? `<button class="btn sm" data-gopen="${esc(c.id)}">Open</button>` : `<button class="btn primary sm" data-gjoinclub="${esc(c.id)}">Join</button>`}</div>`).join('') : '<div class="groups-side-empty">No clubs found. Start one with “+ New”.</div>'}</div></div>`;
   if (G.view === 'group') return groupDetailHTML();
-  return `<div class="groups-empty"><h3>Plan together</h3><p>Groups are private: share an invite link or add people by email. Clubs are public: anyone can find and join them.</p><p>Leaders add tasks, everyone in the group sees them in their planner, and each person ticks them off for themselves. Tasks drop off once they’re over.</p></div>`;
+  return `<div class="groups-empty"><h3>Plan together</h3><p>Groups are private: share an invite link or invite people by email. Clubs are public: anyone can find and join them.</p><p>Leaders add tasks, everyone in the group sees them in their planner, and each person ticks them off for themselves. Tasks drop off once they’re over.</p></div>`;
 }
 
 function groupDetailHTML() {
@@ -298,10 +330,10 @@ function groupDetailHTML() {
       ${g.description ? `<p class="g-help">${esc(g.description)}</p>` : ''}
       ${msgHTML()}
       ${leader ? `<div class="g-invite">
-        <div><div class="add-label">Invite code</div><div class="g-code">${esc(g.invite_code)}</div></div>
+        <div><div class="add-label">Invite code</div><div class="g-code">${esc(G.codes[g.id] || '…')}</div></div>
         <div class="g-invite-btns"><button class="btn sm" id="g-copy-link">Copy invite link</button><button class="btn sm ghost" id="g-new-code">New code</button></div>
       </div>
-      <div class="g-inline"><input class="inp" type="email" id="g-add-email" placeholder="Add someone by email (they need a Progrex account)"/><button class="btn sm" id="g-add-member">Add</button></div>` : ''}
+      <div class="g-inline"><input class="inp" type="email" id="g-add-email" placeholder="Invite someone by email"/><button class="btn sm" id="g-add-member">Invite</button></div>` : ''}
     </div>
     <div class="g-card"><div class="g-card-head"><h4>Tasks</h4>${leader ? '<button class="btn primary sm" id="g-show-add">+ Add task</button>' : ''}</div>
       ${leader ? `<div class="g-add" id="g-add" hidden>
@@ -345,6 +377,15 @@ function bindGroupsPage(root) {
   const $ = id => root.querySelector('#' + id);
   root.querySelectorAll('[data-gview]').forEach(b => { b.onclick = () => setGroupsView(b.dataset.gview); });
   root.querySelectorAll('[data-gopen]').forEach(b => { b.onclick = () => openGroup(b.dataset.gopen); });
+  root.querySelectorAll('[data-gaccept]').forEach(b => { b.onclick = () => groupAction(async () => {
+    const { error } = await sb.rpc('respond_invite', { p_group_id: b.dataset.gaccept, p_accept: true });
+    if (error) throw error;
+    G.activeId = b.dataset.gaccept; G.view = 'group';
+  }, 'You joined.'); });
+  root.querySelectorAll('[data-gdecline]').forEach(b => { b.onclick = () => groupAction(async () => {
+    const { error } = await sb.rpc('respond_invite', { p_group_id: b.dataset.gdecline, p_accept: false });
+    if (error) throw error;
+  }, 'Invite declined.'); });
   bindGroupTaskRows(root);
   const g = groupById(G.activeId);
 
@@ -382,25 +423,23 @@ function bindGroupsPage(root) {
 
   if (!g) return;
   if ($('g-copy-link')) $('g-copy-link').onclick = async () => {
-    const link = inviteLink(g.invite_code);
+    if (!G.codes[g.id]) return;
+    const link = inviteLink(G.codes[g.id]);
     try { await navigator.clipboard.writeText(link); G.msg = 'Invite link copied.'; G.msgKind = 'ok'; }
     catch (e) { prompt('Copy this invite link:', link); }
     renderGroupsPage();
   };
   if ($('g-new-code')) $('g-new-code').onclick = () => {
     if (!confirm('Make a new invite code? The old code and link will stop working.')) return;
-    groupAction(async () => { const { error } = await sb.rpc('regenerate_invite_code', { p_group_id: g.id }); if (error) throw error; }, 'New invite code made.');
+    groupAction(async () => { const { data, error } = await sb.rpc('regenerate_invite_code', { p_group_id: g.id }); if (error) throw error; G.codes[g.id] = data; }, 'New invite code made.');
   };
   if ($('g-add-member')) {
     const add = async () => {
       const email = $('g-add-email').value.trim(); if (!email.includes('@')) { $('g-add-email').focus(); return; }
-      let res = '';
       await groupAction(async () => {
-        const { data, error } = await sb.rpc('add_member_by_email', { p_group_id: g.id, p_email: email });
-        if (error) throw error; res = data;
-        if (res === 'not_found') throw new Error('No Progrex account uses that email. Send them the invite link instead.');
-      }, 'Added.');
-      if (res === 'already') { G.msg = 'They’re already in this group.'; G.msgKind = 'ok'; renderGroupsPage(); }
+        const { error } = await sb.rpc('invite_by_email', { p_group_id: g.id, p_email: email });
+        if (error) throw error;
+      }, 'If that email has a Progrex account, they\u2019ll see your invite on their Groups page. You can also send them the invite link.');
     };
     $('g-add-member').onclick = add;
     $('g-add-email').onkeydown = e => { if (e.key === 'Enter') add(); };
@@ -424,7 +463,7 @@ function bindGroupsPage(root) {
   }
   root.querySelectorAll('[data-gdeltask]').forEach(b => { b.onclick = () => {
     if (!confirm('Remove this task for everyone in the group?')) return;
-    groupAction(async () => { const { error } = await sb.from('group_tasks').delete().eq('id', b.dataset.gdeltask); if (error) throw error; }, 'Task removed.');
+    groupAction(async () => { const { data, error } = await sb.from('group_tasks').delete().eq('id', b.dataset.gdeltask).select('id'); if (error) throw error; if (!data || !data.length) throw new Error('Only leaders can do that.'); }, 'Task removed.');
   }; });
   root.querySelectorAll('[data-grole]').forEach(b => { b.onclick = () => groupAction(async () => {
     const { error } = await sb.rpc('set_member_role', { p_group_id: g.id, p_user_id: b.dataset.grole, p_role: b.dataset.to });
@@ -432,7 +471,7 @@ function bindGroupsPage(root) {
   }, b.dataset.to === 'leader' ? 'They’re now a leader.' : 'They’re now a member.'); });
   root.querySelectorAll('[data-gkick]').forEach(b => { b.onclick = () => {
     if (!confirm('Remove this person from the group?')) return;
-    groupAction(async () => { const { error } = await sb.from('group_members').delete().eq('group_id', g.id).eq('user_id', b.dataset.gkick); if (error) throw error; }, 'Removed.');
+    groupAction(async () => { const { data, error } = await sb.from('group_members').delete().eq('group_id', g.id).eq('user_id', b.dataset.gkick).select('user_id'); if (error) throw error; if (!data || !data.length) throw new Error('Only leaders can do that.'); }, 'Removed.');
   }; });
   if ($('g-leave')) $('g-leave').onclick = () => {
     const lastLeader = g.role === 'leader' && (G.members[g.id] || []).filter(m => m.role === 'leader').length <= 1 && (G.members[g.id] || []).length > 1;
@@ -441,10 +480,10 @@ function bindGroupsPage(root) {
   };
   if ($('g-rename')) $('g-rename').onclick = () => {
     const name = (prompt('New name:', g.name) || '').trim(); if (!name || name === g.name) return;
-    groupAction(async () => { const { error } = await sb.from('groups').update({ name: name.slice(0, 60) }).eq('id', g.id); if (error) throw error; }, 'Renamed.');
+    groupAction(async () => { const { data, error } = await sb.from('groups').update({ name: name.slice(0, 60) }).eq('id', g.id).select('id'); if (error) throw error; if (!data || !data.length) throw new Error('Only leaders can do that.'); }, 'Renamed.');
   };
   if ($('g-delete')) $('g-delete').onclick = () => {
     if (!confirm(`Delete ${g.name} for everyone? Its tasks will be removed too. This can’t be undone.`)) return;
-    groupAction(async () => { const { error } = await sb.from('groups').delete().eq('id', g.id); if (error) throw error; G.activeId = null; G.view = 'home'; }, 'Deleted.');
+    groupAction(async () => { const { data, error } = await sb.from('groups').delete().eq('id', g.id).select('id'); if (error) throw error; if (!data || !data.length) throw new Error('Only leaders can do that.'); G.activeId = null; G.view = 'home'; }, 'Deleted.');
   };
 }

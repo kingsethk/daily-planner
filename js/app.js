@@ -43,8 +43,9 @@ let S = defaultState();
 // ── SAVE ──────────────────────────────────────────────────────────────────────
 // Saves to localStorage immediately, then syncs to Supabase
 // Tasks are stored once, compactly, under progrex_tasks (see LS in db.js);
-// everything else in one progrex_state entry. Open-dialog ids are not saved.
-const UNSAVED_STATE_KEYS = ['tasks', 'editingId', 'editingGoalId'];
+// everything else in one progrex_state entry. Open-dialog ids are not saved;
+// notification prefs have their own key (see notify.js).
+const UNSAVED_STATE_KEYS = ['tasks', 'editingId', 'editingGoalId', 'notifPrefs'];
 function saveLocal() {
   try {
     const st = {};
@@ -592,6 +593,7 @@ function switchPage(page){
   if(page==='notes')renderNotes();
   if(page==='journal')renderJournal();
   if(page==='groups'&&typeof renderGroupsPage==='function')renderGroupsPage();
+  if(typeof syncBottomNav==='function')syncBottomNav(page);
 }
 
 // ── BOOT ──────────────────────────────────────────────────────────────────────

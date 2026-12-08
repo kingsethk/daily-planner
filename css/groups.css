@@ -19,6 +19,9 @@
 .groups-side-head h2{font-family:'Syne','Inter',sans-serif;font-size:18px;color:var(--text);margin-bottom:12px;}
 .groups-side-actions{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:14px;}
 .groups-list{display:flex;flex-direction:column;gap:2px;}
+.g-invites{margin-bottom:12px;padding:10px;background:var(--work-bg);border-radius:var(--radius-sm);}
+.g-invites-head{font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--work);margin-bottom:6px;}
+.g-invite-item{display:flex;align-items:center;gap:8px;padding:6px 2px;}
 .groups-side-empty{font-size:13px;color:var(--text3);padding:10px 4px;}
 .g-item{display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:9px 10px;border:none;background:transparent;border-radius:var(--radius-sm);cursor:pointer;font-family:'Inter',sans-serif;}
 .g-item:hover{background:var(--bg3);}

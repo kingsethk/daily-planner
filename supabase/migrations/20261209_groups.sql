@@ -4,10 +4,11 @@
 -- Safe to run more than once.
 --
 -- Rules:
---   * A group is private (join by invite code/link, or a leader adds you by email).
+--   * A group is private: join with the invite code/link, or accept a leader's email invite.
 --   * A club is public: anyone signed in can find it and join.
 --   * Everyone in a group/club sees its tasks. Only leaders add, edit or remove them.
 --   * Each member ticks tasks off for themselves (group_task_done).
+--   * Only leaders can see the invite code. Leaders can edit name, description, color.
 -- =========================================================
 
 -- ── TABLES ────────────────────────────────────────────────
@@ -54,6 +55,16 @@ create table if not exists group_task_done (
 );
 create index if not exists group_task_done_user_idx on group_task_done (user_id);
 
+-- Email invites wait for the invited person to accept (nobody is added without consent).
+create table if not exists group_invites (
+  group_id uuid not null references groups(id) on delete cascade,
+  user_id uuid not null references auth.users(id) on delete cascade,
+  invited_by uuid references auth.users(id) on delete set null,
+  created_at timestamptz default now(),
+  primary key (group_id, user_id)
+);
+create index if not exists group_invites_user_idx on group_invites (user_id);
+
 -- ── HELPERS (security definer so policies don't recurse) ──
 create or replace function is_group_member(gid uuid) returns boolean
 language sql stable security definer set search_path = public, pg_temp as $$
@@ -79,7 +90,7 @@ declare
 begin
   loop
     code := '';
-    for i in 1..6 loop
+    for i in 1..8 loop
       code := code || substr(alphabet, 1 + floor(random() * 32)::int, 1);
     end loop;
     exit when not exists (select 1 from groups where invite_code = code);
@@ -93,6 +104,13 @@ alter table groups enable row level security;
 alter table group_members enable row level security;
 alter table group_tasks enable row level security;
 alter table group_task_done enable row level security;
+alter table group_invites enable row level security;
+
+-- Column access on groups: the invite code is readable only through
+-- get_invite_code() (leaders), and leaders may change only name/description/color.
+revoke select, insert, update on groups from anon, authenticated;
+grant select (id, name, kind, description, color, created_by, created_at) on groups to authenticated;
+grant update (name, description, color) on groups to authenticated;
 
 -- groups: members see their groups; everyone signed in sees clubs.
 -- Created only through create_group(); leaders edit and delete.
@@ -143,6 +161,14 @@ drop policy if exists "Members untick own" on group_task_done;
 create policy "Members untick own" on group_task_done for delete to authenticated
   using (user_id = auth.uid());
 
+-- group_invites: only the invited person sees (and can decline) their invites.
+drop policy if exists "See own invites" on group_invites;
+create policy "See own invites" on group_invites for select to authenticated
+  using (user_id = auth.uid());
+drop policy if exists "Decline own invites" on group_invites;
+create policy "Decline own invites" on group_invites for delete to authenticated
+  using (user_id = auth.uid());
+
 -- ── ACTIONS ───────────────────────────────────────────────
 create or replace function create_group(p_name text, p_kind text, p_description text default '', p_color text default '#6366f1')
 returns groups language plpgsql security definer set search_path = public, pg_temp as $$
@@ -183,19 +209,50 @@ begin
 end;
 $$;
 
--- Leader adds someone who already has a Progrex account. Returns 'added', 'already' or 'not_found'.
-create or replace function add_member_by_email(p_group_id uuid, p_email text)
-returns text language plpgsql security definer set search_path = public, auth, pg_temp as $$
-declare uid uuid; n int;
+-- Leader invites someone by email. Same (empty) answer whether or not the
+-- email has an account, so it can't be used to look people up.
+create or replace function invite_by_email(p_group_id uuid, p_email text)
+returns void language plpgsql security definer set search_path = public, auth, pg_temp as $$
+declare uid uuid;
 begin
-  if not is_group_leader(p_group_id) then raise exception 'Only leaders can add members'; end if;
+  if not is_group_leader(p_group_id) then raise exception 'Only leaders can invite'; end if;
   select id into uid from auth.users where lower(email) = lower(btrim(p_email)) limit 1;
-  if uid is null then return 'not_found'; end if;
-  insert into group_members (group_id, user_id, role, display_name)
-  values (p_group_id, uid, 'member', coalesce(nullif(split_part(btrim(p_email), '@', 1), ''), 'member'))
+  if uid is null or exists (select 1 from group_members where group_id = p_group_id and user_id = uid) then return; end if;
+  insert into group_invites (group_id, user_id, invited_by) values (p_group_id, uid, auth.uid())
   on conflict (group_id, user_id) do nothing;
+end;
+$$;
+
+-- Invites waiting for me (I can't see a private group's row until I join).
+create or replace function my_invites()
+returns table (group_id uuid, name text, kind text, color text, invited_by_name text)
+language sql stable security definer set search_path = public, pg_temp as $$
+  select g.id, g.name, g.kind, g.color,
+         coalesce((select m.display_name from group_members m where m.group_id = g.id and m.user_id = i.invited_by), 'a leader')
+  from group_invites i join groups g on g.id = i.group_id
+  where i.user_id = auth.uid()
+  order by i.created_at desc;
+$$;
+
+create or replace function respond_invite(p_group_id uuid, p_accept boolean)
+returns void language plpgsql security definer set search_path = public, pg_temp as $$
+declare n int;
+begin
+  if auth.uid() is null then raise exception 'Not signed in'; end if;
+  delete from group_invites where group_id = p_group_id and user_id = auth.uid();
   get diagnostics n = row_count;
-  return case when n > 0 then 'added' else 'already' end;
+  if n > 0 and p_accept then
+    insert into group_members (group_id, user_id, role, display_name) values (p_group_id, auth.uid(), 'member', my_display_name())
+    on conflict (group_id, user_id) do nothing;
+  end if;
+end;
+$$;
+
+create or replace function get_invite_code(p_group_id uuid)
+returns text language plpgsql stable security definer set search_path = public, pg_temp as $$
+begin
+  if not is_group_leader(p_group_id) then raise exception 'Only leaders can see the invite code'; end if;
+  return (select invite_code from groups where id = p_group_id);
 end;
 $$;
 
@@ -205,6 +262,7 @@ returns void language plpgsql security definer set search_path = public, pg_temp
 begin
   if not is_group_leader(p_group_id) then raise exception 'Only leaders can change roles'; end if;
   if p_role not in ('leader', 'member') then raise exception 'Bad role'; end if;
+  perform 1 from groups where id = p_group_id for update; -- one role change/leave at a time per group
   if p_role = 'member' and (select count(*) from group_members where group_id = p_group_id and role = 'leader') <= 1
      and exists (select 1 from group_members where group_id = p_group_id and user_id = p_user_id and role = 'leader') then
     raise exception 'A group needs at least one leader';
@@ -219,6 +277,7 @@ create or replace function leave_group(p_group_id uuid)
 returns void language plpgsql security definer set search_path = public, pg_temp as $$
 begin
   if auth.uid() is null then raise exception 'Not signed in'; end if;
+  perform 1 from groups where id = p_group_id for update; -- one role change/leave at a time per group
   delete from group_members where group_id = p_group_id and user_id = auth.uid();
   if not exists (select 1 from group_members where group_id = p_group_id) then
     delete from groups where id = p_group_id;
@@ -256,11 +315,14 @@ language sql stable security definer set search_path = public, pg_temp as $$
 $$;
 
 -- Only signed-in users may call these.
+-- Only signed-in users may call these.
 revoke execute on function is_group_member(uuid), is_group_leader(uuid), my_display_name(), new_invite_code(),
-  create_group(text, text, text, text), join_group_by_code(text), join_club(uuid), add_member_by_email(uuid, text),
+  create_group(text, text, text, text), join_group_by_code(text), join_club(uuid), invite_by_email(uuid, text),
+  my_invites(), respond_invite(uuid, boolean), get_invite_code(uuid),
   set_member_role(uuid, uuid, text), leave_group(uuid), regenerate_invite_code(uuid), club_directory(text)
-  from public, anon;
+  from public, anon, authenticated;
 grant execute on function is_group_member(uuid), is_group_leader(uuid), my_display_name(),
-  create_group(text, text, text, text), join_group_by_code(text), join_club(uuid), add_member_by_email(uuid, text),
+  create_group(text, text, text, text), join_group_by_code(text), join_club(uuid), invite_by_email(uuid, text),
+  my_invites(), respond_invite(uuid, boolean), get_invite_code(uuid),
   set_member_role(uuid, uuid, text), leave_group(uuid), regenerate_invite_code(uuid), club_directory(text)
   to authenticated;

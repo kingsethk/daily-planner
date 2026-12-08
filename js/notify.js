@@ -9,9 +9,23 @@ const NOTIF_CHECK_MS = 20 * 1000;
 const NOTIF_FIRED_KEY = 'progrex_notified';
 const NOTIF_LEADS = [0, 5, 10, 15, 30, 60];
 
+// Prefs are per device, kept under their own key so the cloud load at startup
+// (which rewrites progrex_state) can't reset them. Always the same object:
+// filled in place, never replaced.
+const NOTIF_PREFS_KEY = 'progrex_notif_prefs';
+let _notifRestored = false;
 function notifPrefs() {
-  S.notifPrefs = { ...NOTIF_DEFAULTS, ...(S.notifPrefs || {}) };
-  return S.notifPrefs;
+  if (!S.notifPrefs || typeof S.notifPrefs !== 'object') S.notifPrefs = {};
+  const p = S.notifPrefs;
+  if (!_notifRestored) {
+    _notifRestored = true;
+    try { const v = JSON.parse(localStorage.getItem(NOTIF_PREFS_KEY) || 'null'); if (v && typeof v === 'object') Object.assign(p, v); } catch (e) {}
+  }
+  Object.keys(NOTIF_DEFAULTS).forEach(k => { if (p[k] === undefined) p[k] = NOTIF_DEFAULTS[k]; });
+  return p;
+}
+function saveNotifPrefs() {
+  try { localStorage.setItem(NOTIF_PREFS_KEY, JSON.stringify(notifPrefs())); } catch (e) {}
 }
 function notifSupported() { return typeof Notification !== 'undefined'; }
 function notifPermission() { return notifSupported() ? Notification.permission : 'unsupported'; }
@@ -213,8 +227,9 @@ function notifSettingsHTML() {
 function bindNotifSettings(el) {
   const q = s => el.querySelector(s);
   if (!q('#nf-enabled')) return;
-  const p = notifPrefs();
-  const save = () => { saveLocal(); };
+  // Read the prefs fresh in every handler, so a re-render can't leave a stale copy.
+  const p = new Proxy({}, { get: (_, k) => notifPrefs()[k], set: (_, k, v) => { notifPrefs()[k] = v; return true; } });
+  const save = () => { saveNotifPrefs(); };
   q('#nf-enabled').onchange = async e => {
     p.enabled = e.target.checked; save();
     if (p.enabled && notifPermission() === 'default') {
