@@ -78,19 +78,27 @@ function scheduleSync(delay) {
 
 // Try the write now if online. If anything is already queued (or a sync is
 // running), queue behind it so writes always reach the server in order.
+let _inflight = 0; // direct writes still waiting on the server
 async function writeOrQueue(op, okMsg) {
-  if (_online && !_syncing && !getPending().length) {
-    if (await runOp(op)) {
+  if (_online && !_syncing && !_inflight && !getPending().length) {
+    _inflight++;
+    let ok;
+    try { ok = await runOp(op); } finally { _inflight--; }
+    if (ok) {
       if (okMsg) showSyncStatus(okMsg);
+      // Writes queued while this one was in flight can go now
+      if (getPending().length) syncPendingWrites();
       return true;
     }
-    addPending(op);
+    // Failed: put it AHEAD of anything queued while it was in flight,
+    // so the server still sees writes in the order the user made them.
+    setPending([op, ...getPending()]);
     showSyncStatus('Sync failed — will retry');
     scheduleSync(RETRY_MS);
     return false;
   }
   addPending(op);
-  if (_online) syncPendingWrites(); // no-op if a sync is already running
+  if (_online && !_inflight) syncPendingWrites(); // waits for an in-flight direct write
   else showSyncStatus('Offline — saved locally');
   return false;
 }
@@ -102,14 +110,14 @@ function syncStatusText() {
 }
 
 async function syncPendingWrites() {
-  if (_syncing || !_online) return;
+  if (_syncing || _inflight || !_online) return;
   const q = getPending();
   if (!q.length) return;
   _syncing = true; // set before any await so two syncs never overlap
   let stoppedOnFailure = false;
   try {
     const user = await getUser();
-    if (!user) return;
+    if (!user) { scheduleSync(RETRY_MS); return; } // auth check failed (e.g. network); keep retrying
     let i = 0;
     for (; i < q.length; i++) {
       if (await runOp(q[i])) continue;
