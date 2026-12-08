@@ -36,61 +36,167 @@ function applyWidgetSize(el,wKey){
 
 function timeOpts(sel){let o='<option value="">No time</option>';for(let h=0;h<24;h++)for(let m=0;m<60;m+=30){const hh=pad(h),mm=pad(m),val=`${hh}:${mm}`,ampm=h<12?'AM':'PM',h12=h===0?12:h>12?h-12:h;o+=`<option value="${val}"${sel===val?' selected':''}>${h12}:${mm} ${ampm}</option>`;}return o;}
 
-let _addCat='none',_selDays=[];
+// ── TASK COMPOSER STATE ───────────────────────────────────────────────────────
+// What the "Add a task" panel holds while it's open (kept across re-renders).
+let _add={cat:'none',priority:'medium',repeat:'none',days:[],subtasks:[],details:false};
+function resetComposer(){_add={cat:'none',priority:'medium',repeat:'none',days:[],subtasks:[],details:false};}
+// Search panel filters
+let _search={q:'',priority:'all',cat:'all',status:'all'};
+
+const REPEAT_LABELS={none:'Never',daily:'Daily',weekly:'Weekly',monthly:'Monthly'};
+function prioMeta(p){return PRIORITY_META[p]||PRIORITY_META.medium;}
+function fmtTime12(t){if(!t)return'';const[h,m]=t.split(':').map(Number);const h12=h===0?12:h>12?h-12:h;return`${h12}:${pad(m)} ${h<12?'AM':'PM'}`;}
+function repeatText(t){
+  if(!t.seriesId||!t.recurFreq||t.recurFreq==='ended')return'';
+  if(t.recurFreq==='daily')return'Repeats daily';
+  if(t.recurFreq==='monthly')return'Repeats monthly';
+  const days=(t.recurDays||[]).slice().sort().map(d=>DAYS[d]);
+  return days.length===7?'Repeats daily':`Repeats weekly on ${days.join(', ')}`;
+}
+const ICON={
+  flag:'<svg width="11" height="11" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 15V2m0 0h8.5l-1.6 3.2L11.5 8.5H3" fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>',
+  note:'<svg width="11" height="11" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4h10M3 8h10M3 12h6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" fill="none"/></svg>',
+  repeat:'<svg width="11" height="11" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 7a5 5 0 0 1 8.6-3.4L13 5M13 2v3h-3M13 9a5 5 0 0 1-8.6 3.4L3 11m0 3v-3h3" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  list:'<svg width="11" height="11" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4.5l1.2 1.2L6 3.4M2.5 10.5l1.2 1.2L6 9.4M8.5 5h5M8.5 11h5" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  cal:'<svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="3" width="12" height="11" rx="2" stroke="currentColor" stroke-width="1.4" fill="none"/><path d="M2 6.5h12M5.5 1.5v3M10.5 1.5v3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>',
+};
 
 // ── TASK HTML ─────────────────────────────────────────────────────────────────
 function taskHTML(t,k,isOD=false){
-  const cat=catById(t.cat);const od=isOD||isOverdue(k,t);
-  if(S.editingId===t.id){
-    return`<div class="task-item" data-id="${t.id}" data-key="${k}" style="cursor:default;border-left-color:${cat.color}"><div class="task-edit-wrap">
-      <input class="edit-text" type="text" value="${esc(t.text)}"/>
-      <select class="edit-cat">${allCats().map(c=>`<option value="${c.id}"${t.cat===c.id?' selected':''}>${esc(c.label)}</option>`).join('')}</select>
-      <select class="edit-time">${timeOpts(t.time||'')}</select>
-      <button class="btn sm primary save-edit" data-id="${t.id}" data-key="${k}">Save</button>
-      <button class="btn sm ghost cancel-edit">Cancel</button>
-    </div></div>`;
-  }
-  return`<div class="task-item cat-${esc(t.cat)}${t.done?' done':''}${od&&!t.done?' is-overdue':''}" data-id="${t.id}" data-key="${k}" style="border-left-color:${od&&!t.done?'var(--danger)':cat.color}">
-    <div class="task-check">${t.done?'<svg width="10" height="10" viewBox="0 0 12 12"><polyline points="1,6 4,10 11,2" fill="none" stroke="var(--success)" stroke-width="2" stroke-linecap="round"/></svg>':''}</div>
+  const cat=catById(t.cat);const od=isOD||isOverdue(k,t);const pm=prioMeta(t.priority);
+  const subs=t.subtasks||[];const subDone=subs.filter(s=>s.done).length;
+  const id=esc(t.id),kk=esc(k);
+  return`<div class="task-item cat-${esc(t.cat)} prio-${esc(t.priority||'medium')}${t.done?' done':''}${od&&!t.done?' is-overdue':''}" data-id="${id}" data-key="${kk}" style="border-left-color:${od&&!t.done?'var(--danger)':cat.color}" tabindex="0" role="button" aria-label="Open task: ${esc(t.text)}">
+    <button class="task-check" data-check="${id}" data-key="${kk}" aria-label="${t.done?'Mark not done':'Mark done'}">${t.done?'<svg width="10" height="10" viewBox="0 0 12 12"><polyline points="1,6 4,10 11,2" fill="none" stroke="var(--success)" stroke-width="2" stroke-linecap="round"/></svg>':''}</button>
     <div class="task-body">
       <div class="task-name">${esc(t.text)}</div>
       <div class="task-meta">
+        ${t.priority&&t.priority!=='medium'?`<span class="prio-flag" style="color:${pm.color}" title="${pm.label} priority">${ICON.flag}${pm.label}</span>`:''}
         ${t.cat!=='none'?`<span class="task-badge" style="background:${cat.color}22;color:${cat.color}">${esc(cat.label)}</span>`:''}
-        ${t.time?`<span class="task-time-lbl">${t.time}</span>`:''}
+        ${t.time?`<span class="task-time-lbl">${fmtTime12(t.time)}</span>`:''}
+        ${subs.length?`<span class="task-sub-count${subDone===subs.length?' all':''}" title="Subtasks">${ICON.list}${subDone}/${subs.length}</span>`:''}
+        ${t.description?`<span class="task-icon-lbl" title="Has a description">${ICON.note}</span>`:''}
+        ${repeatText(t)?`<span class="task-icon-lbl" title="${esc(repeatText(t))}">${ICON.repeat}</span>`:''}
         ${t.autoMove?'<span class="task-time-lbl">auto-move</span>':''}
       </div>
+      ${isOD?`<div class="od-picker" hidden><input class="inp od-date-inp" type="date" value="${esc(todayKey)}" aria-label="New date"/><button class="btn sm primary od-date-go" data-id="${id}" data-key="${kk}">Move</button><button class="btn sm ghost od-date-cancel">Cancel</button></div>`:''}
     </div>
     <div class="task-acts">
-      <button class="task-act-btn edit-btn" data-id="${t.id}" title="Edit">&#9998;</button>
-      ${isOD?`<button class="task-act-btn move-btn" data-id="${t.id}" data-key="${k}" title="Move to today">&#8594;</button>`:''}
-      <button class="task-act-btn del del-btn" data-id="${t.id}" data-key="${k}" title="Delete">&#10005;</button>
+      ${isOD?`<button class="task-act-btn move-btn" data-id="${id}" data-key="${kk}" title="Move to today" aria-label="Move to today">&#8594;</button>
+      <button class="task-act-btn pick-date-btn" data-id="${id}" title="Pick a date" aria-label="Pick a date">${ICON.cal}</button>`:''}
+      <button class="task-act-btn edit-btn" data-id="${id}" data-key="${kk}" title="Open" aria-label="Open task">&#9998;</button>
+      <button class="task-act-btn del del-btn" data-id="${id}" data-key="${kk}" title="Delete" aria-label="Delete task">&#10005;</button>
     </div>
   </div>`;
 }
 
+function rerenderTaskViews(){renderTasksWidget();renderCalWidget();}
+
 function bindTaskEvents(el,currentKey){
-  el.querySelectorAll('.task-item[data-id]').forEach(item=>{item.onclick=e=>{if(e.target.closest('.task-acts')||e.target.closest('.task-edit-wrap'))return;const k=item.dataset.key||currentKey;toggleTask(k,item.dataset.id);renderTasksWidget();renderCalWidget();};});
-  el.querySelectorAll('.edit-btn').forEach(b=>{b.onclick=e=>{e.stopPropagation();S.editingId=b.dataset.id;saveLocal();renderTasksWidget();};});
-  el.querySelectorAll('.save-edit').forEach(b=>{b.onclick=e=>{e.stopPropagation();const row=b.closest('.task-item');const text=row.querySelector('.edit-text').value.trim();if(!text)return;saveTaskEdit(b.dataset.key||currentKey,b.dataset.id,text,row.querySelector('.edit-cat').value,row.querySelector('.edit-time').value);renderTasksWidget();};});
-  el.querySelectorAll('.cancel-edit').forEach(b=>{b.onclick=e=>{e.stopPropagation();S.editingId=null;saveLocal();renderTasksWidget();};});
-  el.querySelectorAll('.del-btn').forEach(b=>{b.onclick=e=>{e.stopPropagation();deleteTask(b.dataset.key||currentKey,b.dataset.id);renderTasksWidget();renderCalWidget();};});
-  el.querySelectorAll('.move-btn').forEach(b=>{b.onclick=e=>{e.stopPropagation();moveToNext(b.dataset.key,b.dataset.id);renderTasksWidget();renderCalWidget();};});
+  el.querySelectorAll('.task-item[data-id]').forEach(item=>{
+    const k=()=>item.dataset.key||currentKey;
+    item.onclick=e=>{if(e.target.closest('.task-acts')||e.target.closest('.task-check')||e.target.closest('.od-picker'))return;openTaskModal(k(),item.dataset.id);};
+    item.onkeydown=e=>{if(e.target!==item)return;if(e.key==='Enter'){e.preventDefault();openTaskModal(k(),item.dataset.id);}else if(e.key===' '){e.preventDefault();toggleTask(k(),item.dataset.id);rerenderTaskViews();}};
+  });
+  el.querySelectorAll('[data-check]').forEach(b=>{b.onclick=e=>{e.stopPropagation();toggleTask(b.dataset.key||currentKey,b.dataset.check);rerenderTaskViews();};});
+  el.querySelectorAll('.edit-btn').forEach(b=>{b.onclick=e=>{e.stopPropagation();openTaskModal(b.dataset.key||currentKey,b.dataset.id);};});
+  el.querySelectorAll('.del-btn').forEach(b=>{b.onclick=e=>{
+    e.stopPropagation();const k=b.dataset.key||currentKey;const t=findTask(k,b.dataset.id);
+    // Repeating tasks ask "this one or all future" in the task window
+    if(t&&t.seriesId&&t.recurFreq!=='ended'){openTaskModal(k,t.id,{confirmDelete:true});return;}
+    deleteTask(k,b.dataset.id);rerenderTaskViews();
+  };});
+  el.querySelectorAll('.move-btn').forEach(b=>{b.onclick=e=>{e.stopPropagation();moveTaskToDate(b.dataset.key,b.dataset.id,todayKey);rerenderTaskViews();};});
+  el.querySelectorAll('.pick-date-btn').forEach(b=>{b.onclick=e=>{
+    e.stopPropagation();const p=b.closest('.task-item').querySelector('.od-picker');if(!p)return;
+    p.hidden=!p.hidden;if(!p.hidden){const inp=p.querySelector('input');inp.focus();try{inp.showPicker&&inp.showPicker();}catch(_){}}
+  };});
+  el.querySelectorAll('.od-date-go').forEach(b=>{b.onclick=e=>{
+    e.stopPropagation();const v=b.parentElement.querySelector('input').value;if(!v)return;
+    moveTaskToDate(b.dataset.key,b.dataset.id,v);rerenderTaskViews();
+  };});
+  el.querySelectorAll('.od-date-cancel').forEach(b=>{b.onclick=e=>{e.stopPropagation();b.parentElement.hidden=true;};});
 }
 
 // ── TASKS WIDGET ──────────────────────────────────────────────────────────────
+function composerHTML(cats){
+  const segBtn=(group,val,label,active,extra='')=>`<button type="button" class="seg-btn${active?' on':''}" data-${group}="${val}" ${extra}>${label}</button>`;
+  return`<div class="add-dropdown task-composer${_add.details?' show-details':''}" id="add-dropdown" role="group" aria-label="Add a task">
+    <input class="composer-title" type="text" id="add-text" placeholder="What needs to be done?" autocomplete="off" aria-label="Task name"/>
+    <div class="composer-row">
+      <label class="composer-field"><span class="add-label">Time</span><select class="inp" id="add-time">${timeOpts('')}</select></label>
+      <div class="composer-field"><span class="add-label">Priority</span>
+        <div class="seg" role="radiogroup" aria-label="Priority">${['low','medium','high'].map(p=>segBtn('prio',p,`<span class="seg-dot" style="background:${PRIORITY_META[p].color}"></span>${PRIORITY_META[p].label}`,_add.priority===p,`role="radio" aria-checked="${_add.priority===p}"`)).join('')}</div>
+      </div>
+    </div>
+    <div class="composer-field"><span class="add-label">Category</span>
+      <div class="cat-picker">${cats.map(c=>{const sel=_add.cat===c.id;return`<button type="button" class="cat-opt" data-cat="${esc(c.id)}" style="${sel?`background:${c.color}22;border-color:${c.color};color:${c.color}`:''}">${esc(c.label)}</button>`;}).join('')}</div>
+    </div>
+    <div class="composer-field"><span class="add-label">Repeat</span>
+      <div class="seg" role="radiogroup" aria-label="Repeat">${Object.keys(REPEAT_LABELS).map(r=>segBtn('rep',r,REPEAT_LABELS[r],_add.repeat===r,`role="radio" aria-checked="${_add.repeat===r}"`)).join('')}</div>
+      <div class="day-picker composer-days"${_add.repeat==='weekly'?'':' hidden'}>${DAYS.map((d,i)=>`<button type="button" class="day-btn${_add.days.includes(i)?' sel':''}" data-day="${i}">${d}</button>`).join('')}</div>
+    </div>
+    <button type="button" class="composer-more" id="add-more" aria-expanded="${_add.details}">${_add.details?'Hide details':'+ Description, subtasks, auto-move'}</button>
+    <div class="composer-details">
+      <label class="composer-field"><span class="add-label">Description</span><textarea class="inp" id="add-desc" rows="3" placeholder="Notes, links, anything that helps"></textarea></label>
+      <div class="composer-field"><span class="add-label">Subtasks</span>
+        <div class="sub-list" id="add-subs">${subsEditorHTML(_add.subtasks)}</div>
+        <input class="inp sub-add" type="text" id="add-sub-inp" placeholder="Add a subtask and press Enter"/>
+      </div>
+      <label class="recur-toggle"><input type="checkbox" id="add-automove"/> Move to the next day if not finished</label>
+    </div>
+    <div class="add-actions">
+      <button class="btn primary" id="add-submit">Add task</button>
+      <button class="btn ghost" id="add-cancel">Cancel</button>
+      <span class="composer-hint">Enter to add · Esc to close</span>
+    </div>
+  </div>`;
+}
+
+function subsEditorHTML(subs){
+  return subs.map(s=>`<div class="sub-row" data-sub="${esc(s.id)}">
+    <input type="checkbox" class="sub-chk" ${s.done?'checked':''} aria-label="Done"/>
+    <input class="sub-text" type="text" value="${esc(s.text)}" aria-label="Subtask"/>
+    <button type="button" class="sub-del" aria-label="Remove subtask">&#10005;</button>
+  </div>`).join('');
+}
+// Reads a subtask editor back into [{id,text,done}]
+function readSubs(container){
+  return[...container.querySelectorAll('.sub-row')].map(r=>({id:r.dataset.sub,text:r.querySelector('.sub-text').value.trim(),done:r.querySelector('.sub-chk').checked})).filter(s=>s.text);
+}
+function bindSubsEditor(listEl,inputEl,getList,setList){
+  const redraw=()=>{listEl.innerHTML=subsEditorHTML(getList());bindRows();};
+  const bindRows=()=>{
+    listEl.querySelectorAll('.sub-del').forEach(b=>{b.onclick=e=>{e.preventDefault();const id=b.closest('.sub-row').dataset.sub;setList(readSubs(listEl).filter(s=>s.id!==id));redraw();};});
+    listEl.querySelectorAll('.sub-text,.sub-chk').forEach(i=>{i.onchange=()=>setList(readSubs(listEl));});
+  };
+  inputEl.onkeydown=e=>{
+    if(e.key!=='Enter')return;e.preventDefault();e.stopPropagation();
+    const v=inputEl.value.trim();if(!v)return;
+    setList([...readSubs(listEl),{id:crypto.randomUUID(),text:v,done:false}]);inputEl.value='';redraw();
+  };
+  bindRows();
+}
+
 function renderTasksWidget(){
   injectCatStyles();
   let el=document.getElementById('w-tasks');
   if(!el){el=document.createElement('div');el.id='w-tasks';el.className='widget';document.getElementById('planner-canvas').appendChild(el);}
   applyWidgetSize(el,'tasks');
   const k=S.selectedKey;const allTasks=getTasks(k);
+  const prioF=S.prioFilter||'all',sortMode=S.taskSort||'default';
   let filtered=[...allTasks];
   if(S.filter==='active')filtered=filtered.filter(t=>!t.done);
   if(S.filter==='done')filtered=filtered.filter(t=>t.done);
   if(S.catFilter!=='all')filtered=filtered.filter(t=>t.cat===S.catFilter);
+  if(prioF!=='all')filtered=filtered.filter(t=>(t.priority||'medium')===prioF);
+  filtered=sortTasks(filtered,sortMode);
   const done=allTasks.filter(t=>t.done).length,total=allTasks.length,pct=total?Math.round(done/total*100):0;
   const{big,sub}=fmtKey(k);const overDays=getOverdueDays();const cats=allCats();
+  const overCount=overDays.reduce((n,o)=>n+o.tasks.length,0);
   const w=S.widgets.tasks;
+  // Keep the composer / search open across re-renders
+  const addWasOpen=!!el.querySelector('#add-dropdown.open'),searchWasOpen=!!el.querySelector('#search-dropdown.open');
   el.innerHTML=`
     <div class="widget-header">
       <div class="widget-title"><div class="dot"></div>Tasks</div>
@@ -105,97 +211,228 @@ function renderTasksWidget(){
         <div class="stat"><div class="stat-num">${pct}%</div><div class="stat-label">complete</div></div>
       </div>
       <div class="progress-bar"><div class="progress-fill" style="width:${pct}%"></div></div>
-      <div style="display:flex;gap:8px;margin-bottom:14px;">
-        <button class="add-task-trigger" id="add-trigger" style="margin-bottom:0;flex:1;">+ Add a task...</button>
-        <button class="nav-icon-btn" id="task-search-btn" title="Search tasks" style="padding:7px 12px;border-radius:var(--radius-sm);">&#128269; Search</button>
+      <div class="task-toolbar">
+        <button class="add-task-trigger" id="add-trigger" aria-expanded="${addWasOpen}">+ Add a task</button>
+        <button class="nav-icon-btn" id="task-search-btn" title="Search tasks" aria-expanded="${searchWasOpen}">&#128269; Search</button>
       </div>
-      <div class="add-dropdown" id="search-dropdown" style="margin-bottom:14px;">
-        <div class="add-label">Search tasks across all days</div>
-        <input class="inp" type="text" id="task-search-inp" placeholder="Search..." style="margin-top:6px;"/>
-        <div id="task-search-results" style="margin-top:10px;display:flex;flex-direction:column;gap:4px;max-height:220px;overflow-y:auto;"></div>
+      <div class="add-dropdown task-search" id="search-dropdown">
+        <input class="inp" type="search" id="task-search-inp" placeholder="Search titles, descriptions and subtasks" value="${esc(_search.q)}" aria-label="Search tasks"/>
+        <div class="search-filters">
+          <select class="inp sm" id="ts-prio" aria-label="Priority filter"><option value="all">Any priority</option>${['high','medium','low'].map(p=>`<option value="${p}"${_search.priority===p?' selected':''}>${PRIORITY_META[p].label}</option>`).join('')}</select>
+          <select class="inp sm" id="ts-cat" aria-label="Category filter"><option value="all">Any category</option>${cats.map(c=>`<option value="${esc(c.id)}"${_search.cat===c.id?' selected':''}>${esc(c.label)}</option>`).join('')}</select>
+          <select class="inp sm" id="ts-status" aria-label="Status filter"><option value="all">Any status</option><option value="active"${_search.status==='active'?' selected':''}>Not done</option><option value="done"${_search.status==='done'?' selected':''}>Done</option></select>
+        </div>
+        <div id="task-search-results" class="search-results" aria-live="polite"></div>
       </div>
-      <div class="add-dropdown" id="add-dropdown">
-        <div class="add-field"><div class="add-label">Task name</div><input class="inp" type="text" id="add-text" placeholder="What needs to be done?"/></div>
-        <div class="add-field"><div class="add-label">Time (optional)</div><select class="inp" id="add-time">${timeOpts('')}</select></div>
-        <div class="add-field">
-          <div class="add-label">Category</div>
-          <div class="cat-picker">${cats.map(c=>{const sel=_addCat===c.id;return`<button class="cat-opt" data-cat="${c.id}" style="${sel?`background:${c.color}22;border-color:${c.color};color:${c.color}`:''}">${esc(c.label)}</button>`;}).join('')}</div>
-        </div>
-        <label class="recur-toggle"><input type="checkbox" id="recur-chk"/> Repeat on specific days</label>
-        <div class="recur-extra" id="recur-extra">
-          <div class="add-field"><div class="add-label">Select days</div>
-            <div class="day-picker">
-              <button class="day-btn${_selDays.length===7?' sel':''}" id="day-all">All</button>
-              ${DAYS.map((d,i)=>`<button class="day-btn${_selDays.includes(i)?' sel':''}" data-day="${i}">${d}</button>`).join('')}
-            </div>
-          </div>
-          <label class="recur-toggle" style="margin-top:8px;"><input type="checkbox" id="add-automove"/> Auto-move to next day if incomplete</label>
-        </div>
-        <div class="add-actions">
-          <button class="btn primary" id="add-submit">Add Task</button>
-          <button class="btn ghost" id="add-cancel">Cancel</button>
-        </div>
-      </div>
+      ${composerHTML(cats)}
       <div class="filter-row">
         <button class="chip${S.filter==='all'?' active':''}" data-f="all">All</button>
         <button class="chip${S.filter==='active'?' active':''}" data-f="active">Active</button>
         <button class="chip${S.filter==='done'?' active':''}" data-f="done">Done</button>
         <span class="divider-v"></span>
         <button class="chip${S.catFilter==='all'?' active':''}" data-cf="all">All</button>
-        ${cats.filter(c=>c.id!=='none').map(c=>`<button class="chip${S.catFilter===c.id?' active':''}" data-cf="${c.id}" style="${S.catFilter===c.id?`background:${c.color}22;border-color:${c.color};color:${c.color}`:''}">${esc(c.label)}</button>`).join('')}
+        ${cats.filter(c=>c.id!=='none').map(c=>`<button class="chip${S.catFilter===c.id?' active':''}" data-cf="${esc(c.id)}" style="${S.catFilter===c.id?`background:${c.color}22;border-color:${c.color};color:${c.color}`:''}">${esc(c.label)}</button>`).join('')}
       </div>
-      <div class="task-list">${filtered.length===0?`<div class="empty">${total===0?'No tasks yet':'Nothing matches'}</div>`:filtered.map(t=>taskHTML(t,k)).join('')}</div>
-      ${overDays.length?`<div class="overdue-section"><div class="section-label">Incomplete from Previous Days</div>${overDays.map(o=>{const{short}=fmtKey(o.key);return`<div class="overdue-date">${short}</div>${o.tasks.map(t=>taskHTML(t,o.key,true)).join('')}`;}).join('')}</div>`:''}
+      <div class="filter-row prio-row">
+        <span class="filter-lbl">Priority</span>
+        ${['all','high','medium','low'].map(p=>`<button class="chip${prioF===p?' active':''}" data-pf="${p}">${p==='all'?'Any':`<span class="seg-dot" style="background:${PRIORITY_META[p].color}"></span>${PRIORITY_META[p].label}`}</button>`).join('')}
+        <label class="sort-lbl">Sort <select class="inp sm" id="task-sort" aria-label="Sort tasks"><option value="default"${sortMode==='default'?' selected':''}>Added</option><option value="priority"${sortMode==='priority'?' selected':''}>Priority</option><option value="time"${sortMode==='time'?' selected':''}>Time</option></select></label>
+      </div>
+      <div class="task-list">${filtered.length===0?`<div class="empty">${total===0?'No tasks yet. Add one above.':'Nothing matches these filters'}</div>`:filtered.map(t=>taskHTML(t,k)).join('')}</div>
+      ${overDays.length?`<div class="overdue-section">
+        <div class="overdue-head"><div class="section-label">Overdue · ${overCount}</div><button class="btn sm" id="od-all">Move all to today</button></div>
+        ${overDays.map(o=>{const{short}=fmtKey(o.key);return`<div class="overdue-date">${short}</div>${o.tasks.map(t=>taskHTML(t,o.key,true)).join('')}`;}).join('')}
+      </div>`:''}
     </div>
     <div class="resize-handle"></div>`;
   bindDraggable(el,'tasks');bindResize(el,'tasks');
   el.querySelector('.widget-collapse').onclick=()=>{S.widgets.tasks.collapsed=!S.widgets.tasks.collapsed;saveWidgets();renderTasksWidget();};
-  const trigger=el.querySelector('#add-trigger'),dropdown=el.querySelector('#add-dropdown');
-  const recurChk=el.querySelector('#recur-chk'),recurExt=el.querySelector('#recur-extra');
-  trigger.onclick=()=>{dropdown.classList.toggle('open');el.querySelector('#search-dropdown').classList.remove('open');if(dropdown.classList.contains('open'))el.querySelector('#add-text').focus();};
-  el.querySelector('#add-cancel').onclick=()=>dropdown.classList.remove('open');
-  recurChk.onchange=()=>recurExt.classList.toggle('open',recurChk.checked);
-  el.querySelector('#add-text').onkeydown=e=>{if(e.key==='Enter')doAdd();};
-  el.querySelector('#add-submit').onclick=doAdd;
-  el.querySelectorAll('.cat-opt').forEach(b=>{b.onclick=e=>{e.stopPropagation();_addCat=b.dataset.cat;el.querySelectorAll('.cat-opt').forEach(x=>{const c=catById(x.dataset.cat);if(x.dataset.cat===_addCat){x.style.background=`${c.color}22`;x.style.borderColor=c.color;x.style.color=c.color;}else{x.style.background='';x.style.borderColor='';x.style.color='';}});};});
-  el.querySelector('#day-all').onclick=e=>{e.stopPropagation();_selDays=_selDays.length===7?[]:[0,1,2,3,4,5,6];el.querySelectorAll('.day-btn[data-day]').forEach(b=>b.classList.toggle('sel',_selDays.includes(Number(b.dataset.day))));el.querySelector('#day-all').classList.toggle('sel',_selDays.length===7);};
-  el.querySelectorAll('.day-btn[data-day]').forEach(b=>{b.onclick=e=>{e.stopPropagation();const day=Number(b.dataset.day);if(_selDays.includes(day))_selDays=_selDays.filter(d=>d!==day);else _selDays.push(day);b.classList.toggle('sel',_selDays.includes(day));el.querySelector('#day-all').classList.toggle('sel',_selDays.length===7);};});
+  bindComposer(el,addWasOpen);
   el.querySelectorAll('[data-f]').forEach(b=>b.onclick=()=>{S.filter=b.dataset.f;saveLocal();renderTasksWidget();});
   el.querySelectorAll('[data-cf]').forEach(b=>b.onclick=()=>{S.catFilter=b.dataset.cf;saveLocal();renderTasksWidget();});
+  el.querySelectorAll('[data-pf]').forEach(b=>b.onclick=()=>{S.prioFilter=b.dataset.pf;saveLocal();renderTasksWidget();});
+  const sortSel=el.querySelector('#task-sort');if(sortSel)sortSel.onchange=()=>{S.taskSort=sortSel.value;saveLocal();renderTasksWidget();};
+  const odAll=el.querySelector('#od-all');if(odAll)odAll.onclick=()=>{moveAllOverdueToToday();rerenderTaskViews();};
   bindTaskEvents(el,k);
-  setupTaskSearch(el);
+  setupTaskSearch(el,searchWasOpen);
+}
+
+function bindComposer(el,wasOpen){
+  const trigger=el.querySelector('#add-trigger'),box=el.querySelector('#add-dropdown');
+  const title=el.querySelector('#add-text');
+  const open=()=>{box.classList.add('open');trigger.setAttribute('aria-expanded','true');el.querySelector('#search-dropdown').classList.remove('open');title.focus();};
+  const close=()=>{box.classList.remove('open');trigger.setAttribute('aria-expanded','false');resetComposer();trigger.focus();};
+  if(wasOpen)box.classList.add('open');
+  trigger.onclick=()=>{box.classList.contains('open')?close():open();};
+  el.querySelector('#add-cancel').onclick=close;
+  box.onkeydown=e=>{if(e.key==='Escape'){e.stopPropagation();close();}};
+  title.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();doAdd();}};
+  el.querySelector('#add-submit').onclick=doAdd;
+  const setSeg=(attr,val)=>box.querySelectorAll(`[data-${attr}]`).forEach(b=>{const on=b.dataset[attr]===val;b.classList.toggle('on',on);b.setAttribute('aria-checked',String(on));});
+  box.querySelectorAll('[data-prio]').forEach(b=>{b.onclick=e=>{e.preventDefault();_add.priority=b.dataset.prio;setSeg('prio',_add.priority);};});
+  box.querySelectorAll('[data-rep]').forEach(b=>{b.onclick=e=>{
+    e.preventDefault();_add.repeat=b.dataset.rep;setSeg('rep',_add.repeat);
+    const dp=box.querySelector('.composer-days');dp.hidden=_add.repeat!=='weekly';
+    if(_add.repeat==='weekly'&&!_add.days.length){_add.days=[keyToDate(S.selectedKey).getDay()];dp.querySelectorAll('[data-day]').forEach(x=>x.classList.toggle('sel',_add.days.includes(Number(x.dataset.day))));}
+  };});
+  box.querySelectorAll('.composer-days [data-day]').forEach(b=>{b.onclick=e=>{
+    e.preventDefault();const d=Number(b.dataset.day);
+    _add.days=_add.days.includes(d)?_add.days.filter(x=>x!==d):[..._add.days,d];b.classList.toggle('sel',_add.days.includes(d));
+  };});
+  box.querySelectorAll('.cat-opt').forEach(b=>{b.onclick=e=>{
+    e.preventDefault();_add.cat=b.dataset.cat;
+    box.querySelectorAll('.cat-opt').forEach(x=>{const c=catById(x.dataset.cat);const on=x.dataset.cat===_add.cat;x.style.background=on?`${c.color}22`:'';x.style.borderColor=on?c.color:'';x.style.color=on?c.color:'';});
+  };});
+  const more=el.querySelector('#add-more');
+  more.onclick=e=>{e.preventDefault();_add.details=!_add.details;box.classList.toggle('show-details',_add.details);more.setAttribute('aria-expanded',String(_add.details));more.textContent=_add.details?'Hide details':'+ Description, subtasks, auto-move';};
+  bindSubsEditor(el.querySelector('#add-subs'),el.querySelector('#add-sub-inp'),()=>_add.subtasks,l=>{_add.subtasks=l;});
 }
 
 function doAdd(){
-  const text=document.getElementById('add-text')?.value.trim();if(!text)return;
-  const time=document.getElementById('add-time')?.value||null;
-  const cat=_addCat||'none';
-  const recurChk=document.getElementById('recur-chk')?.checked;
-  const recurDays=recurChk?[..._selDays]:[];
-  const autoMove=document.getElementById('add-automove')?.checked||false;
-  addTask(S.selectedKey,text,time,cat,recurDays,autoMove);
-  _addCat='none';_selDays=[];
-  document.getElementById('add-dropdown')?.classList.remove('open');
-  renderTasksWidget();renderCalWidget();
+  const title=document.getElementById('add-text');const text=title?.value.trim();
+  if(!text){title?.focus();title?.classList.add('shake');setTimeout(()=>title?.classList.remove('shake'),400);return;}
+  const subsEl=document.getElementById('add-subs');
+  const subtasks=subsEl?readSubs(subsEl):_add.subtasks;
+  const pending=document.getElementById('add-sub-inp')?.value.trim();
+  if(pending)subtasks.push({id:crypto.randomUUID(),text:pending,done:false});
+  addTask(S.selectedKey,{
+    text,time:document.getElementById('add-time')?.value||null,cat:_add.cat||'none',priority:_add.priority,
+    description:(document.getElementById('add-desc')?.value||'').trim(),subtasks,
+    autoMove:!!document.getElementById('add-automove')?.checked,
+    repeat:{freq:_add.repeat,days:_add.days},
+  });
+  resetComposer();
+  rerenderTaskViews();
+  // Stay in the composer for fast entry of several tasks
+  const box=document.getElementById('add-dropdown');if(box){box.classList.add('open');document.getElementById('add-text')?.focus();}
+  showSyncStatus('Task added');
 }
 
-function setupTaskSearch(el){
+function setupTaskSearch(el,wasOpen){
   const searchBtn=el.querySelector('#task-search-btn');
-  const searchDropdown=el.querySelector('#search-dropdown');
-  const addDropdown=el.querySelector('#add-dropdown');
-  const searchInp=el.querySelector('#task-search-inp');
+  const box=el.querySelector('#search-dropdown');
+  const addBox=el.querySelector('#add-dropdown');
+  const inp=el.querySelector('#task-search-inp');
   const resultsEl=el.querySelector('#task-search-results');
   if(!searchBtn)return;
-  searchBtn.onclick=e=>{e.stopPropagation();searchDropdown.classList.toggle('open');addDropdown.classList.remove('open');if(searchDropdown.classList.contains('open'))searchInp.focus();};
-  searchInp.oninput=()=>{
-    const q=searchInp.value.trim().toLowerCase();
-    if(!q){resultsEl.innerHTML='';return;}
-    const hits=[];
-    Object.keys(S.tasks).sort().forEach(k=>{getTasks(k).forEach(t=>{if(t.text.toLowerCase().includes(q))hits.push({task:t,key:k});});});
+  const whereLbl={title:'',description:'in description',subtask:'in a subtask',filter:''};
+  const run=()=>{
+    _search.q=inp.value;
+    const filtering=_search.priority!=='all'||_search.cat!=='all'||_search.status!=='all';
+    if(!_search.q.trim()&&!filtering){resultsEl.innerHTML='';return;}
+    const hits=searchTasks(_search.q,_search);
     if(!hits.length){resultsEl.innerHTML='<div class="empty" style="padding:12px 0;">No tasks found</div>';return;}
-    resultsEl.innerHTML=hits.slice(0,20).map(({task:t,key:k})=>{const cat=catById(t.cat);const{short}=fmtKey(k);return`<div class="task-search-result" data-skey="${k}" data-sid="${t.id}"><div class="task-search-result-name" style="border-left:3px solid ${cat.color};padding-left:7px;">${esc(t.text)}</div><div class="task-search-result-date">${short}${t.time?' · '+t.time:''}${t.done?' · done':''}</div></div>`;}).join('');
-    resultsEl.querySelectorAll('.task-search-result').forEach(r=>{r.onclick=()=>{const[y,m,d]=r.dataset.skey.split('-').map(Number);S.calYear=y;S.calMonth=m-1;S.selectedKey=r.dataset.skey;saveLocal();searchDropdown.classList.remove('open');searchInp.value='';resultsEl.innerHTML='';renderTasksWidget();renderCalWidget();};});
+    resultsEl.innerHTML=hits.slice(0,30).map(({task:t,key:k,where})=>{const cat=catById(t.cat);const{short}=fmtKey(k);const pm=prioMeta(t.priority);
+      return`<button class="task-search-result" data-skey="${esc(k)}" data-sid="${esc(t.id)}">
+        <span class="task-search-result-name" style="border-left:3px solid ${cat.color};">${esc(t.text)}</span>
+        <span class="task-search-result-date">${short}${t.time?' · '+fmtTime12(t.time):''}${t.done?' · done':''}${t.priority!=='medium'?` · <span style="color:${pm.color}">${pm.label}</span>`:''}${whereLbl[where]?' · '+whereLbl[where]:''}</span>
+      </button>`;}).join('')+(hits.length>30?`<div class="search-more">${hits.length-30} more — refine your search</div>`:'');
+    resultsEl.querySelectorAll('.task-search-result').forEach(r=>{r.onclick=()=>{
+      const sk=r.dataset.skey;const[y,m]=sk.split('-').map(Number);
+      S.calYear=y;S.calMonth=m-1;S.selectedKey=sk;saveLocal();box.classList.remove('open');
+      rerenderTaskViews();openTaskModal(sk,r.dataset.sid);
+    };});
   };
+  if(wasOpen){box.classList.add('open');run();}
+  searchBtn.onclick=e=>{e.stopPropagation();const on=!box.classList.contains('open');box.classList.toggle('open',on);searchBtn.setAttribute('aria-expanded',String(on));addBox.classList.remove('open');if(on){inp.focus();run();}};
+  inp.oninput=run;
+  box.onkeydown=e=>{if(e.key==='Escape'){box.classList.remove('open');searchBtn.focus();}};
+  [['#ts-prio','priority'],['#ts-cat','cat'],['#ts-status','status']].forEach(([sel,key])=>{const s=el.querySelector(sel);s.onchange=()=>{_search[key]=s.value;run();};});
+}
+
+// ── TASK WINDOW (view + edit every field) ─────────────────────────────────────
+let _tm=null; // {k, id, draft, confirmDelete}
+function openTaskModal(k,id,opts={}){
+  const t=findTask(k,id);if(!t)return;
+  _tm={k,id,draft:normTask(t),date:k,confirmDelete:!!opts.confirmDelete,lastFocus:document.activeElement};
+  renderTaskModal();
+  document.getElementById('task-modal')?.classList.add('open');
+  setTimeout(()=>document.getElementById('tm-title')?.focus(),30);
+}
+function closeTaskModal(){
+  document.getElementById('task-modal')?.classList.remove('open');
+  const f=_tm&&_tm.lastFocus;_tm=null;
+  if(f&&f.focus&&document.body.contains(f))f.focus();
+}
+function renderTaskModal(){
+  const body=document.getElementById('task-modal-body');if(!body||!_tm)return;
+  const t=findTask(_tm.k,_tm.id);if(!t){closeTaskModal();return;}
+  const d=_tm.draft;const isSeries=!!(t.seriesId&&t.recurFreq&&t.recurFreq!=='ended');
+  const subs=d.subtasks||[];const subDone=subs.filter(s=>s.done).length;
+  body.innerHTML=`
+    <div class="tm-head">
+      <button class="task-check tm-check${d.done?' on':''}" id="tm-done" aria-label="${d.done?'Mark not done':'Mark done'}">${d.done?'<svg width="12" height="12" viewBox="0 0 12 12"><polyline points="1,6 4,10 11,2" fill="none" stroke="var(--success)" stroke-width="2" stroke-linecap="round"/></svg>':''}</button>
+      <input class="tm-title" id="tm-title" type="text" value="${esc(d.text)}" aria-label="Task name"/>
+      <button class="tm-close" id="tm-close" aria-label="Close">&#10005;</button>
+    </div>
+    ${repeatText(t)?`<div class="tm-repeat">${ICON.repeat} ${esc(repeatText(t))}</div>`:''}
+    <div class="tm-grid">
+      <label class="composer-field"><span class="add-label">Date</span><input class="inp" type="date" id="tm-date" value="${esc(_tm.date)}"/></label>
+      <label class="composer-field"><span class="add-label">Time</span><select class="inp" id="tm-time">${timeOpts(d.time||'')}</select></label>
+      <div class="composer-field"><span class="add-label">Priority</span>
+        <div class="seg" role="radiogroup" aria-label="Priority">${['low','medium','high'].map(p=>`<button type="button" class="seg-btn${d.priority===p?' on':''}" data-tmprio="${p}" role="radio" aria-checked="${d.priority===p}"><span class="seg-dot" style="background:${PRIORITY_META[p].color}"></span>${PRIORITY_META[p].label}</button>`).join('')}</div>
+      </div>
+      <label class="composer-field"><span class="add-label">Category</span><select class="inp" id="tm-cat">${allCats().map(c=>`<option value="${esc(c.id)}"${d.cat===c.id?' selected':''}>${esc(c.label)}</option>`).join('')}</select></label>
+    </div>
+    <label class="composer-field"><span class="add-label">Description</span><textarea class="inp tm-desc" id="tm-desc" rows="4" placeholder="Add details, links or notes">${esc(d.description||'')}</textarea></label>
+    <div class="composer-field">
+      <span class="add-label">Subtasks${subs.length?` · ${subDone}/${subs.length}`:''}</span>
+      ${subs.length?`<div class="sub-progress"><div style="width:${Math.round(subDone/subs.length*100)}%"></div></div>`:''}
+      <div class="sub-list" id="tm-subs">${subsEditorHTML(subs)}</div>
+      <input class="inp sub-add" type="text" id="tm-sub-inp" placeholder="Add a subtask and press Enter"/>
+    </div>
+    <label class="recur-toggle"><input type="checkbox" id="tm-automove"${d.autoMove?' checked':''}/> Move to the next day if not finished</label>
+    <div class="tm-foot">
+      ${_tm.confirmDelete?`<div class="tm-confirm" role="alert"><span>${isSeries?'Delete which tasks?':'Delete this task?'}</span>
+        ${isSeries?`<button class="btn sm danger" id="tm-del-one">This one</button><button class="btn sm danger" id="tm-del-future">This and all future</button>`:`<button class="btn sm danger" id="tm-del-one">Delete</button>`}
+        <button class="btn sm ghost" id="tm-del-cancel">Keep it</button></div>`
+      :`<button class="btn danger sm" id="tm-delete">Delete</button>
+        <div class="tm-save">
+          <button class="btn ghost" id="tm-cancel">Cancel</button>
+          ${isSeries?`<button class="btn" id="tm-save-one">Save this one</button><button class="btn primary" id="tm-save-future">Save this and future</button>`:`<button class="btn primary" id="tm-save-one">Save</button>`}
+        </div>`}
+    </div>`;
+  // Keep the draft in step with the form, so re-renders never lose typing
+  const syncDraft=()=>{
+    if(!_tm)return;const g=id=>document.getElementById(id);
+    _tm.draft.text=g('tm-title').value;_tm.draft.time=g('tm-time').value||null;_tm.draft.cat=g('tm-cat').value;
+    _tm.draft.description=g('tm-desc').value;_tm.draft.autoMove=g('tm-automove').checked;
+    _tm.draft.subtasks=readSubs(g('tm-subs'));_tm.date=g('tm-date').value||_tm.k;
+  };
+  body.querySelectorAll('input,select,textarea').forEach(i=>{i.addEventListener('input',syncDraft);i.addEventListener('change',syncDraft);});
+  document.getElementById('tm-close').onclick=closeTaskModal;
+  document.getElementById('tm-done').onclick=()=>{syncDraft();_tm.draft.done=!_tm.draft.done;renderTaskModal();};
+  body.querySelectorAll('[data-tmprio]').forEach(b=>{b.onclick=()=>{syncDraft();_tm.draft.priority=b.dataset.tmprio;renderTaskModal();};});
+  bindSubsEditor(document.getElementById('tm-subs'),document.getElementById('tm-sub-inp'),()=>_tm.draft.subtasks,l=>{_tm.draft.subtasks=l;});
+  const save=scope=>{
+    syncDraft();const d2=_tm.draft;if(!d2.text.trim()){document.getElementById('tm-title').focus();return;}
+    const before=findTask(_tm.k,_tm.id);const changes={};
+    ['text','time','cat','priority','description','autoMove','done'].forEach(f=>{const v=f==='text'||f==='description'?String(d2[f]).trim():d2[f];if(JSON.stringify(v)!==JSON.stringify(before[f]))changes[f]=v;});
+    if(JSON.stringify(d2.subtasks)!==JSON.stringify(before.subtasks||[]))changes.subtasks=d2.subtasks;
+    if(Object.keys(changes).length)updateTask(_tm.k,_tm.id,changes,scope);
+    if(_tm.date&&_tm.date!==_tm.k)moveTaskToDate(_tm.k,_tm.id,_tm.date);
+    closeTaskModal();rerenderTaskViews();showSyncStatus('Task saved');
+  };
+  const on=(id,fn)=>{const b=document.getElementById(id);if(b)b.onclick=fn;};
+  on('tm-cancel',closeTaskModal);
+  on('tm-save-one',()=>save('one'));
+  on('tm-save-future',()=>save('future'));
+  on('tm-delete',()=>{syncDraft();_tm.confirmDelete=true;renderTaskModal();});
+  on('tm-del-cancel',()=>{_tm.confirmDelete=false;renderTaskModal();});
+  on('tm-del-one',()=>{deleteTaskScoped(_tm.k,_tm.id,'one');closeTaskModal();rerenderTaskViews();});
+  on('tm-del-future',()=>{deleteTaskScoped(_tm.k,_tm.id,'future');closeTaskModal();rerenderTaskViews();});
+  bindTaskModalOnce();
+}
+let _tmBound=false;
+function bindTaskModalOnce(){
+  if(_tmBound)return;_tmBound=true;
+  const modal=document.getElementById('task-modal');if(!modal)return;
+  modal.addEventListener('click',e=>{if(e.target===modal)closeTaskModal();});
+  modal.addEventListener('keydown',e=>{
+    if(!_tm)return;
+    if(e.key==='Escape'){e.preventDefault();if(_tm.confirmDelete){_tm.confirmDelete=false;renderTaskModal();}else closeTaskModal();}
+    else if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();(document.getElementById('tm-save-one'))?.click();}
+  });
 }
 
 // ── CALENDAR WIDGET ───────────────────────────────────────────────────────────
