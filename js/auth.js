@@ -31,7 +31,16 @@ async function signInWithMagicLink(email) {
 }
 
 async function signOut() {
-  await sb.auth.signOut();
+  // Try to push unsynced changes first; warn before throwing any away.
+  if (getPending().length) await syncPendingWrites();
+  const unsynced = getPending().length + failedCount();
+  if (unsynced && !confirm(unsynced + ' change' + (unsynced === 1 ? '' : 's') + " haven't reached the cloud yet and will be lost if you sign out now. Sign out anyway?")) return;
+  const { error } = await sb.auth.signOut();
+  if (error) {
+    // The session is still active, so keep all local data.
+    alert('Could not sign out: ' + (error.message || 'network error') + '. Please try again.');
+    return;
+  }
   ['tasks','goals','notes','noteGroups','journal','customCats','pending','failed'].forEach(k => {
     localStorage.removeItem('progrex_' + k);
   });
