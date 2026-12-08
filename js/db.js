@@ -24,17 +24,27 @@ function setPending(q) { try { if (q.length) localStorage.setItem(PENDING_KEY, J
 function addPending(op) { const q = getPending(); q.push(op); setPending(q); }
 function clearPending() { try { localStorage.removeItem(PENDING_KEY); } catch(e) {} }
 
-// Ops the server keeps rejecting (not network errors) are moved here after
-// MAX_TRIES so one bad row can't block the whole queue. They are kept, not lost.
+// Ops the server keeps rejecting with a permanent error (constraint, RLS,
+// bad request) are moved here after MAX_TRIES so one bad row can't block the
+// whole queue. Network errors and transient server errors never count.
 const FAILED_KEY = 'progrex_failed';
 const MAX_TRIES = 5;
+function getFailed() { try { return JSON.parse(localStorage.getItem(FAILED_KEY) || '[]'); } catch(e) { return []; } }
+function failedCount() { return getFailed().length; }
 function parkFailed(op) {
-  try { const f = JSON.parse(localStorage.getItem(FAILED_KEY) || '[]'); f.push(op); localStorage.setItem(FAILED_KEY, JSON.stringify(f)); } catch(e) {}
+  try { const f = getFailed(); f.push(op); localStorage.setItem(FAILED_KEY, JSON.stringify(f)); } catch(e) {}
+}
+
+// Postgres classes 22 (bad data), 23 (constraint), 42 (permission/schema) and
+// PostgREST PGRST1xx/2xx (bad request/schema) fail the same way every time.
+// Anything else (5xx, network, PGRST301 expired JWT) is treated as transient.
+function isPermanentError(err) {
+  const code = String((err && err.code) || '');
+  return /^(22|23|42)/.test(code) || /^PGRST[12]\d\d$/.test(code);
 }
 
 // Runs one queued/immediate operation. Returns true on success.
 // supabase-js reports failures as { error } instead of throwing, so check both.
-// A server rejection (error with a code, e.g. RLS or constraint) bumps op.tries.
 async function runOp(op) {
   try {
     let res;
@@ -48,7 +58,7 @@ async function runOp(op) {
       return true; // unknown op: drop it
     }
     if (res && res.error) {
-      if (res.error.code) op.tries = (op.tries || 0) + 1;
+      if (isPermanentError(res.error)) op.tries = (op.tries || 0) + 1;
       return false;
     }
     return true;
@@ -57,39 +67,65 @@ async function runOp(op) {
   }
 }
 
-// Try the write now if online; queue it if offline or if it fails.
+// Retry the queue every 30s while it has ops and we are online.
+const RETRY_MS = 30000;
+let _retryTimer = null;
+let _syncing = false;
+function scheduleSync(delay) {
+  clearTimeout(_retryTimer);
+  _retryTimer = setTimeout(() => { _retryTimer = null; syncPendingWrites(); }, delay);
+}
+
+// Try the write now if online. If anything is already queued (or a sync is
+// running), queue behind it so writes always reach the server in order.
 async function writeOrQueue(op, okMsg) {
-  if (_online && await runOp(op)) {
-    if (okMsg) showSyncStatus(okMsg);
-    return true;
+  if (_online && !_syncing && !getPending().length) {
+    if (await runOp(op)) {
+      if (okMsg) showSyncStatus(okMsg);
+      return true;
+    }
+    addPending(op);
+    showSyncStatus('Sync failed — will retry');
+    scheduleSync(RETRY_MS);
+    return false;
   }
   addPending(op);
-  showSyncStatus(_online ? 'Sync failed — will retry' : 'Offline — saved locally');
+  if (_online) syncPendingWrites(); // no-op if a sync is already running
+  else showSyncStatus('Offline — saved locally');
   return false;
 }
 
-let _syncing = false;
+function syncStatusText() {
+  const n = failedCount();
+  if (n) return `${n} change${n === 1 ? '' : 's'} failed to sync`;
+  return getPending().length ? 'Some changes not synced yet' : 'Synced ✓';
+}
+
 async function syncPendingWrites() {
-  if (_syncing) return;
+  if (_syncing || !_online) return;
   const q = getPending();
   if (!q.length) return;
-  const user = await getUser();
-  if (!user) return;
-  _syncing = true;
+  _syncing = true; // set before any await so two syncs never overlap
+  let stoppedOnFailure = false;
   try {
+    const user = await getUser();
+    if (!user) return;
     let i = 0;
     for (; i < q.length; i++) {
       if (await runOp(q[i])) continue;
       if ((q[i].tries || 0) >= MAX_TRIES) { parkFailed(q[i]); continue; }
+      stoppedOnFailure = true;
       break; // stop on first failure, retry later
     }
     // Keep failed op and everything after it, plus anything queued meanwhile
     const added = getPending().slice(q.length);
     setPending([...q.slice(i), ...added]);
-    showSyncStatus(i === q.length && !added.length ? 'Synced ✓' : 'Some changes not synced yet');
+    showSyncStatus(syncStatusText());
   } finally {
     _syncing = false;
   }
+  // Ops queued during the sync run right away; after a failure, back off.
+  if (getPending().length && _online) scheduleSync(stoppedOnFailure ? RETRY_MS : 0);
 }
 
 // ── USER ──────────────────────────────────────────────────────────────────────

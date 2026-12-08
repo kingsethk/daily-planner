@@ -42,6 +42,9 @@ let S = defaultState();
 // Saves to localStorage immediately, then syncs to Supabase
 function saveLocal() {
   try { localStorage.setItem('progrex_state', JSON.stringify(S)); } catch(e) {}
+  // Keep the offline task snapshot (read by dbLoadTasks when offline) current,
+  // so a reload while offline never brings back tasks that were moved/deleted.
+  if (S.userId) LS.set('tasks', S.tasks);
 }
 
 // ── ON USER SIGNED IN ─────────────────────────────────────────────────────────
@@ -67,6 +70,8 @@ async function loadUserAndStart(user) {
 
   // Load from Supabase, merge with any local data
   try {
+    // Push queued offline writes first, so the data we load already has them
+    await syncPendingWrites();
     const remote = await dbLoadAll();
     // Merge: remote wins for cloud data, but keep local unsaved tasks
     if (Object.keys(remote.tasks).length > 0) S.tasks = remote.tasks;
@@ -76,9 +81,7 @@ async function loadUserAndStart(user) {
     if (remote.customCats.length > 0) S.customCats = remote.customCats;
     if (remote.widgetLayout) S.widgets = { ...S.widgets, ...remote.widgetLayout };
     saveLocal();
-    showSyncStatus('Data loaded ✓');
-    // Push any pending offline writes
-    syncPendingWrites();
+    showSyncStatus(failedCount() ? syncStatusText() : 'Data loaded ✓');
   } catch(e) {
     // Fallback to local data
     const local = localStorage.getItem('progrex_state');
@@ -162,7 +165,22 @@ function goalExpired(g){return!g.done&&g.deadline&&g.deadline<todayKey;}
 
 // Auto-move: carries yesterday's unfinished auto-move tasks to today.
 // Runs from initApp(), after the user's tasks have loaded.
-function autoMove(){const y=new Date();y.setDate(y.getDate()-1);const yk=dateKey(y);getTasks(yk).filter(t=>!t.done&&t.autoMove).forEach(t=>{deleteTask(yk,t.id);const l=getTasks(todayKey);l.push({...t,id:crypto.randomUUID(),done:false});setTasks(todayKey,l);});}
+// The task keeps its id and only its date changes (one upsert), so running
+// this twice, in two tabs, or on two devices never creates duplicates.
+function autoMove(){
+  const y=new Date();y.setDate(y.getDate()-1);const yk=dateKey(y);
+  const moving=getTasks(yk).filter(t=>!t.done&&t.autoMove);
+  if(!moving.length)return;
+  const movingIds=new Set(moving.map(t=>t.id));
+  const today=getTasks(todayKey).slice();
+  const todayIds=new Set(today.map(t=>t.id));
+  S.tasks[yk]=getTasks(yk).filter(t=>!movingIds.has(t.id));
+  const moved=moving.map(t=>({...t,done:false}));
+  moved.forEach(t=>{if(!todayIds.has(t.id))today.push(t);});
+  S.tasks[todayKey]=today;
+  saveLocal();
+  if(S.userId)moved.forEach(t=>dbSaveTask(todayKey,t,S.userId));
+}
 
 // Prune old data
 function pruneOldData(){const now=new Date();const past=dateKey(new Date(now.getFullYear(),now.getMonth()-6,1));const future=dateKey(new Date(now.getFullYear(),now.getMonth()+6,1));Object.keys(S.tasks).forEach(k=>{if(k<past||k>future)delete S.tasks[k];});saveLocal();}
