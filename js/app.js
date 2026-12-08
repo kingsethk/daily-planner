@@ -23,7 +23,7 @@ const BUILTIN_CATS=[
 function defaultState(){
   return{
     selectedKey:todayKey,calYear:new Date().getFullYear(),calMonth:new Date().getMonth(),
-    tasks:{},filter:'all',catFilter:'all',
+    tasks:{},filter:'all',catFilter:'all',prioFilter:'all',taskSort:'default',
     notes:[],noteGroups:[],activeNoteId:null,notesLayout:'two',
     goals:[],journal:{},journalDate:todayKey,
     editingId:null,editingGoalId:null,customCats:[],
@@ -111,30 +111,134 @@ function injectCatStyles(){
 }
 
 // ── TASKS ─────────────────────────────────────────────────────────────────────
+// A task: { id, text, done, time, cat, priority ('high'|'medium'|'low'),
+//   description, subtasks:[{id,text,done}], autoMove, recurDays,
+//   seriesId (shared by every occurrence of a repeating task), recurFreq }
+const PRIORITY_META={
+  high:{label:'High',color:'#ef4444',rank:0},
+  medium:{label:'Medium',color:'#d97706',rank:1},
+  low:{label:'Low',color:'#64748b',rank:2},
+};
+function normTask(t){
+  return{
+    id:t.id,text:String(t.text||''),done:!!t.done,time:t.time||null,cat:t.cat||'none',
+    priority:PRIORITY_META[t.priority]?t.priority:'medium',
+    description:t.description||'',
+    subtasks:Array.isArray(t.subtasks)?t.subtasks.map(s=>({id:s.id||crypto.randomUUID(),text:String(s.text||''),done:!!s.done})):[],
+    autoMove:!!t.autoMove,recurDays:t.recurDays||[],
+    seriesId:t.seriesId||null,recurFreq:t.recurFreq||null,
+  };
+}
 function getTasks(k){return S.tasks[k]||[];}
+function findTask(k,id){return getTasks(k).find(t=>t.id===id)||null;}
+function keyToDate(k){const[y,m,d]=k.split('-').map(Number);return new Date(y,m-1,d);}
+function addDays(k,n){const d=keyToDate(k);d.setDate(d.getDate()+n);return dateKey(d);}
+function saveTaskRemote(k,t){if(S.userId)dbSaveTask(k,t,S.userId);}
+
+// Kept for older callers: replaces a day's list and saves every task in it.
 function setTasks(k,list){
   S.tasks[k]=list;
   saveLocal();
-  // Async Supabase sync
-  if (S.userId) {
-    list.forEach(t => dbSaveTask(k, t, S.userId));
-  }
+  list.forEach(t=>saveTaskRemote(k,t));
+}
+// Inserts or replaces ONE task on a day and saves only that task.
+function putTask(k,t,{save=true}={}){
+  const list=getTasks(k).slice();const i=list.findIndex(x=>x.id===t.id);
+  if(i>=0)list[i]=t;else list.push(t);
+  S.tasks[k]=list;
+  if(save){saveLocal();saveTaskRemote(k,t);}
 }
 
-function addTask(key,text,time,cat,recurDays,autoMove){
-  const t={id:crypto.randomUUID(),text,done:false,time:time||null,cat:cat||'none',recurDays:recurDays||[],autoMove:!!autoMove};
-  const list=getTasks(key);list.push(t);setTasks(key,list);
-  if(recurDays&&recurDays.length>0){
-    const now=new Date(),winEnd=new Date(now.getFullYear(),now.getMonth()+6,0);
-    const[sy,sm,sd]=key.split('-').map(Number);let cur=new Date(sy,sm-1,sd+1);
-    while(cur<=winEnd){if(recurDays.includes(cur.getDay())){const k2=dateKey(cur);const l2=getTasks(k2);l2.push({...t,id:crypto.randomUUID(),done:false});setTasks(k2,l2);}cur.setDate(cur.getDate()+1);}
+// ── Repeating tasks (a linked series) ──
+// Window of generated occurrences: up to the end of the month 6 months ahead.
+function seriesWindowEnd(){const n=new Date();return dateKey(new Date(n.getFullYear(),n.getMonth()+6,0));}
+// Same series + same date always gives the same id, so generating twice (two
+// tabs, two devices, a reload) upserts the same rows instead of duplicating.
+function seriesInstanceId(seriesId,k){return seriesId.slice(0,24)+'0000'+k.replace(/-/g,'');}
+// Dates after `afterKey` (exclusive) up to `untilKey` (inclusive) on which the series occurs.
+function occurrenceKeys(freq,days,anchorDay,afterKey,untilKey){
+  const out=[];let cur=addDays(afterKey,1);
+  while(cur<=untilKey&&out.length<400){
+    const d=keyToDate(cur);
+    if(freq==='daily')out.push(cur);
+    else if(freq==='weekly'){if((days||[]).includes(d.getDay()))out.push(cur);}
+    else if(freq==='monthly'){
+      const last=new Date(d.getFullYear(),d.getMonth()+1,0).getDate();
+      if(d.getDate()===Math.min(anchorDay,last))out.push(cur);
+    }
+    cur=addDays(cur,1);
   }
+  return out;
+}
+function allTaskIds(){const s=new Set();Object.values(S.tasks).forEach(l=>l.forEach(t=>s.add(t.id)));return s;}
+function seriesTasks(seriesId){
+  const out=[];
+  Object.keys(S.tasks).forEach(k=>getTasks(k).forEach(t=>{if(t.seriesId===seriesId)out.push({k,t});}));
+  return out.sort((a,b)=>a.k<b.k?-1:a.k>b.k?1:0);
+}
+// Copy of a series template for a new date: same details, fresh progress.
+function occurrenceFrom(tpl,seriesId,k){
+  return{...normTask(tpl),id:seriesInstanceId(seriesId,k),done:false,
+    subtasks:(tpl.subtasks||[]).map(s=>({...s,done:false})),seriesId};
+}
+
+// fields: {text, time, cat, priority, description, subtasks, autoMove,
+//          repeat: {freq:'none'|'daily'|'weekly'|'monthly', days:[0-6]}}
+// The old positional form addTask(key,text,time,cat,recurDays,autoMove) still works.
+function addTask(key,fields,time,cat,recurDays,autoMove){
+  if(typeof fields==='string'){
+    fields={text:fields,time,cat,autoMove,repeat:recurDays&&recurDays.length?{freq:'weekly',days:recurDays}:{freq:'none'}};
+  }
+  const rep=fields.repeat||{freq:'none'};
+  const freq=['daily','weekly','monthly'].includes(rep.freq)?rep.freq:'none';
+  const days=freq==='weekly'?(rep.days&&rep.days.length?[...rep.days]:[keyToDate(key).getDay()]):freq==='daily'?[0,1,2,3,4,5,6]:[];
+  const base=normTask({...fields,id:crypto.randomUUID(),done:false,recurDays:days});
+  if(freq==='none'){putTask(key,base);return base;}
+  const seriesId=crypto.randomUUID();
+  // Weekly on days that don't include the chosen date: start on the next matching day.
+  let start=key;
+  if(freq==='weekly'&&!days.includes(keyToDate(key).getDay()))start=occurrenceKeys(freq,days,0,key,addDays(key,7))[0]||key;
+  const first={...base,id:seriesInstanceId(seriesId,start),seriesId,recurFreq:freq};
+  putTask(start,first,{save:false});
+  const saved=[[start,first]];
+  occurrenceKeys(freq,days,keyToDate(start).getDate(),start,seriesWindowEnd()).forEach(k2=>{
+    const t=occurrenceFrom(first,seriesId,k2);putTask(k2,t,{save:false});saved.push([k2,t]);
+  });
+  saveLocal();
+  saved.forEach(([k2,t])=>saveTaskRemote(k2,t));
+  return first;
+}
+
+// Keeps every live series generated up to the window end. Runs after load.
+function extendSeries(){
+  const groups={};
+  Object.keys(S.tasks).forEach(k=>getTasks(k).forEach(t=>{if(t.seriesId)(groups[t.seriesId]=groups[t.seriesId]||[]).push({k,t});}));
+  const until=seriesWindowEnd();const soon=addDays(todayKey,150);const ids=allTaskIds();
+  const saved=[];
+  Object.entries(groups).forEach(([sid,items])=>{
+    if(items.some(x=>x.t.recurFreq==='ended'))return;
+    const freq=(items.find(x=>x.t.recurFreq)||{}).t?.recurFreq;
+    if(!['daily','weekly','monthly'].includes(freq))return;
+    items.sort((a,b)=>a.k<b.k?-1:1);
+    const last=items[items.length-1];
+    if(last.k>=soon)return;
+    const anchor=Math.max(...items.map(x=>keyToDate(x.k).getDate()));
+    occurrenceKeys(freq,last.t.recurDays,anchor,last.k,until).forEach(k2=>{
+      const id=seriesInstanceId(sid,k2);if(ids.has(id))return;
+      const t=occurrenceFrom(last.t,sid,k2);putTask(k2,t,{save:false});saved.push([k2,t]);ids.add(id);
+    });
+  });
+  if(saved.length){saveLocal();saved.forEach(([k,t])=>saveTaskRemote(k,t));}
 }
 
 function toggleTask(k,id){
-  const list = getTasks(k).map(t=>t.id===id?{...t,done:!t.done}:t);
-  S.tasks[k] = list; saveLocal();
-  if (S.userId) { const t = list.find(x=>x.id===id); if(t) dbSaveTask(k, t, S.userId); }
+  const t=findTask(k,id);if(!t)return;
+  putTask(k,{...t,done:!t.done});
+}
+
+function toggleSubtask(k,id,subId){
+  const t=findTask(k,id);if(!t)return;
+  putTask(k,{...t,subtasks:(t.subtasks||[]).map(s=>s.id===subId?{...s,done:!s.done}:s)});
 }
 
 function deleteTask(k,id){
@@ -143,18 +247,75 @@ function deleteTask(k,id){
   if (S.userId) dbDeleteTask(id, S.userId);
 }
 
-function saveTaskEdit(k,id,text,cat,time){
-  S.tasks[k]=getTasks(k).map(t=>t.id===id?{...t,text,cat,time:time||null}:t);
-  S.editingId=null;saveLocal();
-  if (S.userId) { const t = S.tasks[k].find(x=>x.id===id); if(t) dbSaveTask(k, t, S.userId); }
+// scope 'one' = just this occurrence; 'future' = this and every later one in its series.
+function deleteTaskScoped(k,id,scope){
+  const t=findTask(k,id);if(!t)return;
+  if(scope!=='future'||!t.seriesId){deleteTask(k,id);return;}
+  const all=seriesTasks(t.seriesId);
+  all.filter(x=>x.k>=k).forEach(x=>deleteTask(x.k,x.t.id));
+  // Mark the series stopped so extendSeries() never refills it.
+  all.filter(x=>x.k<k).forEach(x=>putTask(x.k,{...x.t,recurFreq:'ended'}));
 }
 
-function moveToNext(k,id){
-  const t=getTasks(k).find(x=>x.id===id);if(!t)return;
-  deleteTask(k,id);
-  const[y,m,d]=k.split('-').map(Number);
-  const nk=dateKey(new Date(y,m-1,d+1));
-  const l=getTasks(nk);l.push({...t,id:crypto.randomUUID(),done:false});setTasks(nk,l);
+// changes: any of text,time,cat,priority,description,subtasks,autoMove.
+// scope 'future' also applies them to later occurrences of the series.
+function updateTask(k,id,changes,scope){
+  const t=findTask(k,id);if(!t)return;
+  putTask(k,normTask({...t,...changes}));
+  if(scope!=='future'||!t.seriesId)return;
+  const shared={...changes};delete shared.done;
+  seriesTasks(t.seriesId).filter(x=>x.k>k).forEach(x=>{
+    const next={...x.t,...shared};
+    if(shared.subtasks){
+      // Same checklist, but each occurrence keeps its own progress
+      next.subtasks=shared.subtasks.map(s=>({...s,done:!!(x.t.subtasks||[]).find(o=>o.id===s.id&&o.done)}));
+    }
+    putTask(x.k,normTask(next));
+  });
+}
+
+// Moves a task to another day. It keeps its id (one upsert, no delete), so
+// the move can't create a duplicate on another tab or device.
+function moveTaskToDate(k,id,newKey){
+  if(!newKey||newKey===k)return;
+  const t=findTask(k,id);if(!t)return;
+  S.tasks[k]=getTasks(k).filter(x=>x.id!==id);
+  putTask(newKey,{...t});
+}
+function moveToNext(k,id){moveTaskToDate(k,id,addDays(k,1));}
+function moveAllOverdueToToday(){
+  getOverdueDays().forEach(o=>o.tasks.forEach(t=>moveTaskToDate(o.key,t.id,todayKey)));
+}
+
+// Sort: unfinished first, then by the chosen mode.
+function sortTasks(list,mode){
+  const pr=t=>(PRIORITY_META[t.priority]||PRIORITY_META.medium).rank;
+  const tm=t=>t.time||'99:99';
+  return list.map((t,i)=>({t,i})).sort((a,b)=>{
+    if(a.t.done!==b.t.done)return a.t.done?1:-1;
+    if(mode==='priority')return pr(a.t)-pr(b.t)||tm(a.t).localeCompare(tm(b.t))||a.i-b.i;
+    if(mode==='time')return tm(a.t).localeCompare(tm(b.t))||pr(a.t)-pr(b.t)||a.i-b.i;
+    return a.i-b.i;
+  }).map(x=>x.t);
+}
+
+// Search titles, descriptions and subtasks across all days.
+// filters: {priority:'all'|..., cat:'all'|id, status:'all'|'active'|'done'}
+function searchTasks(q,filters){
+  q=(q||'').trim().toLowerCase();const f=filters||{};const hits=[];
+  Object.keys(S.tasks).sort().forEach(k=>getTasks(k).forEach(t=>{
+    if(f.priority&&f.priority!=='all'&&t.priority!==f.priority)return;
+    if(f.cat&&f.cat!=='all'&&t.cat!==f.cat)return;
+    if(f.status==='active'&&t.done)return;
+    if(f.status==='done'&&!t.done)return;
+    let where=null;
+    if(!q)where='filter';
+    else if(t.text.toLowerCase().includes(q))where='title';
+    else if((t.description||'').toLowerCase().includes(q))where='description';
+    else if((t.subtasks||[]).some(s=>s.text.toLowerCase().includes(q)))where='subtask';
+    if(where)hits.push({task:t,key:k,where});
+  }));
+  return hits;
 }
 
 function isOverdue(k,t){if(t.done)return false;if(k<todayKey)return true;if(k===todayKey&&t.time){const now=new Date(),[h,m]=t.time.split(':').map(Number);return now>new Date(now.getFullYear(),now.getMonth(),now.getDate(),h,m);}return false;}
@@ -274,6 +435,7 @@ let _eventsBound = false;
 function initApp(){
   pruneOldData();
   autoMove();
+  extendSeries();
   injectCatStyles();
   renderTasksWidget();
   renderCalWidget();

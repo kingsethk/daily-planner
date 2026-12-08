@@ -45,11 +45,34 @@ function isPermanentError(err) {
 
 // Runs one queued/immediate operation. Returns true on success.
 // supabase-js reports failures as { error } instead of throwing, so check both.
+// A column the database doesn't have yet (migration not run):
+// PostgREST says PGRST204, Postgres says 42703.
+function isUnknownColumnError(err) {
+  const code = String((err && err.code) || '');
+  return code === 'PGRST204' || code === '42703';
+}
+// Columns added by a migration that may not have been run yet. Upserts that
+// fail on them are retried without them, so saving never breaks.
+const OPTIONAL_COLS = { tasks: ['priority', 'description', 'subtasks', 'series_id', 'recur_freq'] };
+const _legacySchema = {}; // table -> true once the DB has rejected the new columns
+function stripOptional(table, data) {
+  const out = { ...data };
+  (OPTIONAL_COLS[table] || []).forEach(c => { delete out[c]; });
+  return out;
+}
+
 async function runOp(op) {
   try {
     let res;
     if (op.type === 'upsert') {
-      res = op.options ? await sb.from(op.table).upsert(op.data, op.options) : await sb.from(op.table).upsert(op.data);
+      const data = _legacySchema[op.table] ? stripOptional(op.table, op.data) : op.data;
+      const doUpsert = d => op.options ? sb.from(op.table).upsert(d, op.options) : sb.from(op.table).upsert(d);
+      res = await doUpsert(data);
+      if (res && res.error && OPTIONAL_COLS[op.table] && !_legacySchema[op.table] && isUnknownColumnError(res.error)) {
+        _legacySchema[op.table] = true;
+        console.warn(`Progrex: the "${op.table}" table is missing new columns. Run supabase/migrations/20261208_tasks_phase1.sql. Saving without them for now.`);
+        res = await doUpsert(stripOptional(op.table, op.data));
+      }
     } else if (op.type === 'delete') {
       let q = sb.from(op.table).delete().eq('id', op.id);
       if (op.userId) q = q.eq('user_id', op.userId);
@@ -149,33 +172,62 @@ const LS = {
 };
 
 // ── TASKS ─────────────────────────────────────────────────────────────────────
+const PRIORITIES = ['high', 'medium', 'low'];
+// Database row -> app task. Every Phase 1 field has a default, so rows saved
+// before the migration (or by older app versions) load fine.
+function taskFromRow(t) {
+  return {
+    id: t.id, text: t.text, done: !!t.done, time: t.time || null,
+    cat: t.cat || 'none', recurDays: t.recur_days || [], autoMove: !!t.auto_move,
+    priority: PRIORITIES.includes(t.priority) ? t.priority : 'medium',
+    description: t.description || '',
+    subtasks: Array.isArray(t.subtasks) ? t.subtasks.filter(s => s && s.id).map(s => ({ id: s.id, text: String(s.text || ''), done: !!s.done })) : [],
+    seriesId: t.series_id || null,
+    recurFreq: t.recur_freq || null,
+  };
+}
+
+// App task -> database row.
+function taskToRow(date, task, userId) {
+  return {
+    id: task.id, user_id: userId, date, text: task.text, done: !!task.done,
+    time: task.time || null, cat: task.cat || 'none',
+    recur_days: task.recurDays || [], auto_move: !!task.autoMove,
+    priority: PRIORITIES.includes(task.priority) ? task.priority : 'medium',
+    description: task.description || '',
+    subtasks: (task.subtasks || []).map(s => ({ id: s.id, text: s.text, done: !!s.done })),
+    series_id: task.seriesId || null,
+    recur_freq: task.recurFreq || null,
+    updated_at: new Date().toISOString(),
+  };
+}
+
 async function dbLoadTasks() {
   if (!_online) return LS.get('tasks') || {};
   const user = await getUser();
   if (!user) return LS.get('tasks') || {};
-  const { data, error } = await sb.from('tasks').select('*').eq('user_id', user.id);
-  if (error || !data) return LS.get('tasks') || {};
+  // Page through all rows: Supabase returns at most 1000 per request, and
+  // repeating tasks easily go past that.
+  const PAGE = 1000, rows = [];
+  for (let from = 0; from < 50 * PAGE; from += PAGE) {
+    const { data, error } = await sb.from('tasks').select('*').eq('user_id', user.id)
+      .order('date', { ascending: true }).order('id', { ascending: true }).range(from, from + PAGE - 1);
+    if (error || !data) return LS.get('tasks') || {};
+    rows.push(...data);
+    if (data.length < PAGE) break;
+  }
   // Convert array to {date: [tasks]} map
   const map = {};
-  data.forEach(t => {
+  rows.forEach(t => {
     if (!map[t.date]) map[t.date] = [];
-    map[t.date].push({
-      id: t.id, text: t.text, done: t.done, time: t.time,
-      cat: t.cat, recurDays: t.recur_days || [], autoMove: t.auto_move,
-    });
+    map[t.date].push(taskFromRow(t));
   });
   LS.set('tasks', map);
   return map;
 }
 
 async function dbSaveTask(date, task, userId) {
-  const row = {
-    id: task.id, user_id: userId, date, text: task.text, done: task.done,
-    time: task.time || null, cat: task.cat || 'none',
-    recur_days: task.recurDays || [], auto_move: task.autoMove || false,
-    updated_at: new Date().toISOString(),
-  };
-  return writeOrQueue({ type: 'upsert', table: 'tasks', data: row }, 'Saved');
+  return writeOrQueue({ type: 'upsert', table: 'tasks', data: taskToRow(date, task, userId) }, 'Saved');
 }
 
 async function dbDeleteTask(taskId, userId) {
