@@ -32,11 +32,12 @@ async function signInWithMagicLink(email) {
 
 async function signOut() {
   await sb.auth.signOut();
-  ['tasks','goals','notes','noteGroups','journal','customCats'].forEach(k => {
+  ['tasks','goals','notes','noteGroups','journal','customCats','pending','failed'].forEach(k => {
     localStorage.removeItem('progrex_' + k);
   });
   localStorage.removeItem('progrex_state');
-  showAuthScreen();
+  // Reload so no in-memory data from this account carries into the next sign-in
+  location.reload();
 }
 
 async function getSession() {
@@ -45,16 +46,28 @@ async function getSession() {
 }
 
 // ── AUTH STATE LISTENER ───────────────────────────────────────────────────────
-sb.auth.onAuthStateChange(async (event, session) => {
-  console.log('Auth event:', event);
-  if ((event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') && session) {
-    await onUserSignedIn(session.user);
+// A password-reset link puts "type=recovery" in the URL. While in recovery the
+// reset form stays on screen even though the user technically has a session.
+let _recoveryMode = /type=recovery/.test(window.location.hash);
+function isRecoveryMode() { return _recoveryMode; }
+
+function showResetForm() {
+  setAuthMode('reset');
+  document.getElementById('auth-screen').style.display = 'flex';
+  document.getElementById('app-screen').style.display = 'none';
+}
+
+// The callback must not await Supabase calls (supabase-js can deadlock on its
+// auth lock), so work is deferred with setTimeout. onUserSignedIn is idempotent,
+// so INITIAL_SESSION + SIGNED_IN + TOKEN_REFRESHED only start the app once.
+sb.auth.onAuthStateChange((event, session) => {
+  if (event === 'PASSWORD_RECOVERY') {
+    _recoveryMode = true;
+    setTimeout(() => { showResetForm(); if (session) onUserSignedIn(session.user); }, 0);
   } else if (event === 'SIGNED_OUT') {
-    showAuthScreen();
-  } else if (event === 'PASSWORD_RECOVERY') {
-    setAuthMode('reset');
-    document.getElementById('auth-screen').style.display = 'flex';
-    document.getElementById('app-screen').style.display = 'none';
+    setTimeout(showAuthScreen, 0);
+  } else if (session && ['SIGNED_IN', 'INITIAL_SESSION', 'TOKEN_REFRESHED', 'USER_UPDATED'].includes(event)) {
+    setTimeout(() => onUserSignedIn(session.user), 0);
   }
 });
 
@@ -215,7 +228,10 @@ function setupAuthListeners() {
       authError(friendlyError(error.message));
       setLoading('auth-reset-btn', false, 'Update Password');
     } else {
+      _recoveryMode = false;
+      history.replaceState(null, '', window.location.pathname + window.location.search);
       authSuccess('Password updated! You are now signed in.');
+      setLoading('auth-reset-btn', false, 'Update Password');
       showApp();
     }
   });
