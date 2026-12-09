@@ -1,0 +1,124 @@
+/* landing.css — the home page shown before sign-in. Uses the theme tokens. */
+
+#landing{background:var(--bg);color:var(--text);min-height:100vh;}
+#landing[hidden]{display:none;}
+html{scroll-behavior:smooth;}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto;}}
+.lp-wrap{max-width:1120px;margin:0 auto;padding:0 28px;}
+#landing h1,#landing h2,#landing h3{font-family:'Fraunces',Georgia,serif;font-weight:600;letter-spacing:-0.015em;color:var(--text);}
+#landing section[id]{scroll-margin-top:84px;}
+
+/* Top bar */
+.lp-nav{position:sticky;top:0;z-index:50;background:rgba(251,246,239,0.88);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-bottom:1px solid var(--border);}
+.lp-nav-inner{display:flex;align-items:center;gap:24px;height:68px;}
+.lp-logo{text-decoration:none;color:var(--text);}
+.lp-links{display:flex;gap:6px;margin-left:12px;}
+.lp-links a{padding:8px 12px;border-radius:999px;color:var(--text2);text-decoration:none;font-size:15px;font-weight:500;}
+.lp-links a:hover{background:var(--bg3);color:var(--text);}
+.lp-nav-actions{margin-left:auto;display:flex;gap:8px;}
+
+/* Buttons */
+.lp-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:10px 20px;border-radius:999px;font-family:'DM Sans',system-ui,sans-serif;font-size:15px;font-weight:600;cursor:pointer;text-decoration:none;border:1px solid transparent;transition:background .15s,border-color .15s,transform .1s;}
+.lp-btn:active{transform:scale(0.98);}
+.lp-btn-primary{background:var(--accent);color:#fff;}
+.lp-btn-primary:hover{background:var(--accent-hover);}
+.lp-btn-ghost{background:var(--bg2);color:var(--text);border-color:var(--border2);}
+.lp-btn-ghost:hover{background:var(--bg3);}
+.lp-btn-soft{background:var(--accent-bg);color:var(--accent);}
+.lp-btn-soft:hover{background:#F7D9CB;}
+.lp-btn-lg{min-height:52px;padding:14px 26px;font-size:16px;}
+
+/* Hero */
+.lp-hero{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,0.9fr);gap:56px;align-items:center;padding-top:72px;padding-bottom:72px;}
+.lp-eyebrow{display:inline-block;padding:6px 12px;border-radius:999px;background:var(--accent-bg);color:var(--accent);font-size:13px;font-weight:600;margin-bottom:20px;}
+.lp-hero h1{font-size:clamp(40px,5.6vw,64px);line-height:1.05;margin-bottom:20px;}
+.lp-lead{font-size:18px;line-height:1.6;color:var(--text2);max-width:34em;margin-bottom:28px;}
+.lp-cta{display:flex;flex-wrap:wrap;gap:12px;margin-bottom:14px;}
+.lp-note{font-size:14px;color:var(--text3);}
+
+/* Product preview (decorative) */
+.lp-preview{display:flex;justify-content:center;}
+.lp-phone{width:100%;max-width:340px;background:var(--bg);border:1px solid var(--border2);border-radius:36px;padding:28px 18px 22px;box-shadow:0 24px 60px rgba(60,40,20,0.16),0 0 0 8px var(--bg2);display:flex;flex-direction:column;gap:10px;}
+.lp-ph-date{font-size:12px;color:var(--text3);}
+.lp-ph-title{font-family:'Fraunces',Georgia,serif;font-size:26px;font-weight:600;margin-bottom:4px;}
+.lp-ph-stats{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:4px;}
+.lp-ph-stat{background:var(--bg2);border-radius:16px;padding:10px 12px;display:flex;flex-direction:column;gap:4px;box-shadow:var(--shadow);}
+.lp-ph-k{font-size:11px;color:var(--text3);}
+.lp-ph-v{font-family:'Fraunces',Georgia,serif;font-size:16px;font-weight:600;}
+.lp-ph-bar{height:6px;border-radius:3px;background:var(--bg4);overflow:hidden;}
+.lp-ph-bar i{display:block;height:100%;background:var(--accent-soft);border-radius:3px;}
+.lp-ph-bar.sage i{background:var(--success);}
+.lp-ph-task{display:flex;align-items:center;gap:10px;background:var(--bg2);border-radius:14px;padding:11px 12px;box-shadow:var(--shadow);}
+.lp-ph-task.done{background:var(--bg3);box-shadow:none;}
+.lp-ph-task.group{border:1.5px dashed #E2B9A3;box-shadow:none;}
+.lp-ph-check{width:18px;height:18px;border-radius:6px;border:2px solid var(--border3);flex-shrink:0;}
+.lp-ph-check.on{background:var(--success);border-color:var(--success);}
+.lp-ph-name{flex:1;min-width:0;display:flex;flex-direction:column;font-size:14px;font-weight:500;}
+.lp-ph-task.done .lp-ph-name{color:var(--text3);text-decoration:line-through;}
+.lp-ph-name small{font-size:11px;color:var(--text3);font-weight:400;text-decoration:none;}
+.lp-ph-pill{font-size:11px;font-weight:600;padding:3px 9px;border-radius:999px;}
+.lp-ph-pill.blue{background:var(--work-bg);color:#3F5E9E;}
+.lp-ph-pill.sage{background:var(--success-bg);color:#3F6B51;}
+.lp-ph-pill.peach{background:var(--accent-bg);color:var(--accent);}
+
+/* Sections */
+.lp-section{padding-top:64px;padding-bottom:24px;}
+.lp-section>h2,.lp-final h2{font-size:clamp(28px,3.4vw,40px);margin-bottom:28px;}
+.lp-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;}
+.lp-card{background:var(--bg2);border:1px solid var(--border);border-radius:24px;padding:24px;box-shadow:var(--shadow);}
+.lp-icon{display:inline-flex;width:44px;height:44px;border-radius:14px;background:var(--accent-bg);color:var(--accent);align-items:center;justify-content:center;margin-bottom:16px;}
+.lp-icon svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;}
+.lp-card h3{font-size:19px;margin-bottom:8px;}
+.lp-card p,.lp-steps p,.lp-about p,.lp-faq p{font-size:15px;line-height:1.6;color:var(--text2);}
+.lp-soon{margin-top:20px;padding:14px 18px;border-radius:16px;background:var(--bg3);font-size:15px;color:var(--text2);}
+.lp-soon strong{color:var(--text);}
+
+.lp-steps{list-style:none;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;}
+.lp-steps li{background:var(--bg2);border:1px solid var(--border);border-radius:24px;padding:24px;}
+.lp-step-n{display:inline-flex;width:36px;height:36px;border-radius:50%;background:var(--accent);color:#fff;align-items:center;justify-content:center;font-family:'Fraunces',Georgia,serif;font-weight:600;font-size:17px;margin-bottom:14px;}
+.lp-steps h3{font-size:19px;margin-bottom:6px;}
+
+.lp-about{display:flex;align-items:center;justify-content:space-between;gap:24px;flex-wrap:wrap;}
+.lp-about>div{flex:1 1 100%;background:#3A2E27;color:#FBF6EF;border-radius:28px;padding:32px;}
+#landing .lp-about h2{color:#FBF6EF;font-size:30px;margin-bottom:10px;}
+.lp-about p{color:rgba(251,246,239,0.8);max-width:40em;margin-bottom:20px;}
+
+.lp-faq{display:flex;flex-direction:column;gap:10px;max-width:760px;}
+.lp-faq details{background:var(--bg2);border:1px solid var(--border);border-radius:18px;padding:0 20px;}
+.lp-faq summary{cursor:pointer;list-style:none;padding:18px 0;font-size:16px;font-weight:600;display:flex;justify-content:space-between;align-items:center;gap:12px;}
+.lp-faq summary::-webkit-details-marker{display:none;}
+.lp-faq summary::after{content:'+';font-size:22px;font-weight:400;color:var(--accent);}
+.lp-faq details[open] summary::after{content:'\2212';}
+.lp-faq details p{padding-bottom:18px;}
+
+.lp-final{text-align:center;padding-top:72px;padding-bottom:80px;}
+.lp-final h2{margin-bottom:22px;}
+
+.lp-footer{border-top:1px solid var(--border);padding:24px 0 32px;}
+.lp-footer-inner{display:flex;align-items:center;gap:20px;flex-wrap:wrap;font-size:14px;color:var(--text3);}
+.lp-footer-inner .lp-logo{font-size:20px;}
+.lp-footer-inner .auth-link{margin-left:auto;}
+
+/* Back link on the sign-in card */
+.auth-back{display:inline-flex;align-items:center;gap:6px;margin-bottom:18px;background:none;border:none;padding:6px 0;font-family:inherit;font-size:14px;font-weight:500;color:var(--text2);cursor:pointer;}
+.auth-back:hover{color:var(--accent);}
+
+/* Tablets and phones */
+@media (max-width:900px){
+  .lp-hero{grid-template-columns:1fr;gap:40px;padding-top:44px;}
+  .lp-grid{grid-template-columns:repeat(2,minmax(0,1fr));}
+}
+@media (max-width:700px){
+  .lp-wrap{padding:0 18px;}
+  .lp-links,.lp-hide-sm{display:none;}
+  .lp-nav-inner{height:60px;}
+  .lp-lead{font-size:16px;}
+  .lp-cta .lp-btn{flex:1 1 100%;}
+  .lp-grid,.lp-steps{grid-template-columns:1fr;}
+  .lp-section{padding-top:48px;}
+  .lp-about>div{padding:24px;}
+  .lp-footer-inner .auth-link{margin-left:0;}
+}
+
+/* The app's global nav{} rules must not touch the home page's section links */
+#landing nav.lp-links{position:static;padding:0;background:none;border:none;box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none;justify-content:flex-start;z-index:auto;}

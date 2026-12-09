@@ -62,6 +62,8 @@ function isRecoveryMode() { return _recoveryMode; }
 
 function showResetForm() {
   setAuthMode('reset');
+  const land = document.getElementById('landing');
+  if (land) land.hidden = true;
   document.getElementById('auth-screen').style.display = 'flex';
   document.getElementById('app-screen').style.display = 'none';
 }
@@ -81,7 +83,38 @@ sb.auth.onAuthStateChange((event, session) => {
 });
 
 // ── AUTH SCREEN HELPERS ───────────────────────────────────────────────────────
+// Signed-out visitors see the home page first; its buttons open the sign-in card.
+// Password-reset links and pending group invites go straight to the card.
+function showLanding() {
+  const land = document.getElementById('landing');
+  if (!land) return openAuth('login');
+  land.hidden = false;
+  document.getElementById('auth-screen').style.display = 'none';
+  document.getElementById('app-screen').style.display = 'none';
+}
+
+function openAuth(mode) {
+  const land = document.getElementById('landing');
+  if (land) land.hidden = true;
+  setAuthMode(mode || 'login');
+  document.getElementById('auth-screen').style.display = 'flex';
+  document.getElementById('app-screen').style.display = 'none';
+  window.scrollTo(0, 0);
+  const first = document.querySelector('#auth-' + (mode || 'login') + '-form input');
+  if (first && window.matchMedia('(hover:hover)').matches) first.focus();
+}
+
 function showAuthScreen() {
+  let invite = false;
+  try { const v = JSON.parse(localStorage.getItem('progrex_join') || 'null'); invite = !!(v && v.code && Date.now() - v.at < 24 * 3600e3); } catch (e) {}
+  if (!_recoveryMode && !invite) {
+    showLanding();
+    document.getElementById('auth-error').textContent = '';
+    document.getElementById('auth-success').textContent = '';
+    return;
+  }
+  const land = document.getElementById('landing');
+  if (land) land.hidden = true;
   document.getElementById('auth-screen').style.display = 'flex';
   document.getElementById('app-screen').style.display = 'none';
   document.getElementById('auth-error').textContent = '';
@@ -89,6 +122,8 @@ function showAuthScreen() {
 }
 
 function showApp() {
+  const land = document.getElementById('landing');
+  if (land) land.hidden = true;
   document.getElementById('auth-screen').style.display = 'none';
   document.getElementById('app-screen').style.display = 'block';
 }
@@ -147,6 +182,12 @@ function setAuthMode(mode) {
 
 // ── SETUP AUTH LISTENERS ──────────────────────────────────────────────────────
 function setupAuthListeners() {
+
+  // ── HOME PAGE ──
+  document.querySelectorAll('#landing [data-auth]').forEach(b => b.addEventListener('click', () => openAuth(b.dataset.auth)));
+  document.getElementById('auth-back')?.addEventListener('click', showLanding);
+  const support = document.getElementById('lp-support');
+  if (support && typeof GOFUNDME === 'string') support.href = GOFUNDME;
 
   // ── LOGIN ──
   document.getElementById('auth-login-btn')?.addEventListener('click', async () => {
