@@ -211,7 +211,6 @@ function renderTasksWidget(){
       <div class="widget-header-btns"><button class="widget-collapse">${w.collapsed?'+':'&#8722;'}</button></div>
     </div>
     <div class="widget-body" style="${w.h?'overflow-y:auto;height:calc(100% - 42px);':''}">
-      <div class="storage-info"><strong>&#9729; Cloud Sync</strong> &#8212; your data is saved to Supabase and synced across devices.</div>
       <div class="date-header"><span class="date-big">${big}</span>${sub?`<span class="date-sub">${sub}</span>`:''}</div>
       <div class="stats">
         <div class="stat"><div class="stat-num">${total}</div><div class="stat-label">tasks</div></div>
@@ -221,7 +220,7 @@ function renderTasksWidget(){
       <div class="progress-bar"><div class="progress-fill" style="width:${pct}%"></div></div>
       <div class="task-toolbar">
         <button class="add-task-trigger" id="add-trigger" aria-expanded="${addWasOpen}">+ Add a task</button>
-        <button class="nav-icon-btn" id="task-search-btn" title="Search tasks" aria-expanded="${searchWasOpen}">&#128269; Search</button>
+        <button class="nav-icon-btn" id="task-search-btn" title="Search tasks" aria-expanded="${searchWasOpen}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg> Search</button>
       </div>
       <div class="add-dropdown task-search" id="search-dropdown">
         <input class="inp" type="search" id="task-search-inp" placeholder="Search titles, descriptions and subtasks" value="${esc(_search.q)}" aria-label="Search tasks"/>
@@ -888,7 +887,7 @@ const RTE_TOOLS=[
   {id:'indent',label:'Indent'},{id:'size',label:'Font size'},{id:'undo',label:'Undo and redo'},{id:'clear',label:'Clear formatting'},
 ];
 const RTE_DEFAULT_HIDDEN=['divider','align','indent','size'];
-const RTE_TEXT_COLORS=['#1a1a18','#6b7280','#dc2626','#ea580c','#ca8a04','#16a34a','#2563eb','#7c3aed','#db2777'];
+const RTE_TEXT_COLORS=['#2B2420','#6b7280','#dc2626','#ea580c','#ca8a04','#16a34a','#2563eb','#7c3aed','#db2777'];
 const RTE_HL_COLORS=['#fef08a','#bbf7d0','#bfdbfe','#fbcfe8','#fed7aa','#e9d5ff','#e5e7eb'];
 function getRteHidden(){
   if(Array.isArray(S.rteHidden))return S.rteHidden;

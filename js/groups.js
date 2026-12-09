@@ -19,8 +19,8 @@ const G = {
   clubs: [], clubQuery: '',
   msg: '', msgKind: '',
 };
-const GROUP_COLORS = ['#6366f1', '#10b981', '#f59e0b', '#ec4899', '#0ea5e9', '#8b5cf6', '#ef4444', '#64748b'];
-const safeColor = c => (/^#[0-9a-fA-F]{6}$/.test(c || '') ? c : '#6366f1');
+const GROUP_COLORS = ['#D9663A', '#4F7D62', '#5B7BC0', '#C98A2E', '#B4537A', '#7A68B8', '#3E8A8A', '#8A7E75'];
+const safeColor = c => (/^#[0-9a-fA-F]{6}$/.test(c || '') ? c : '#D9663A');
 
 // ── Invite links: ?join=CODE ─────────────────────────────────────────────────
 (function captureInvite() {

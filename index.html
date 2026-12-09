@@ -2,15 +2,17 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8"/>
+<meta name="theme-color" content="#FBF6EF"/>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"/>
 <title>Progrex</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"/>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Syne:wght@700&display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&family=Fraunces:opsz,wght@9..144,500..700&display=swap" rel="stylesheet"/>
 <link rel="stylesheet" href="css/style.css"/>
 <link rel="stylesheet" href="css/tasks.css"/>
 <link rel="stylesheet" href="css/goals-notes.css"/>
 <link rel="stylesheet" href="css/groups.css"/>
 <link rel="stylesheet" href="css/notify.css"/>
+<link rel="stylesheet" href="css/theme.css"/>
 <link rel="stylesheet" href="css/mobile.css"/>
 </head>
 <body>
@@ -128,7 +130,7 @@
 
   <!-- SUPPORT BANNER (dismissible; returns after 30 days) -->
   <div class="support-banner" id="support-banner" hidden>
-    <span class="support-banner-text">&#9829; Progrex is free and built by a student.</span>
+    <span class="support-banner-text">Progrex is free and built by a student.</span>
     <a class="support-banner-link" id="support-banner-link" href="#" target="_blank" rel="noopener">Support it</a>
     <button class="support-banner-close" id="support-banner-close" aria-label="Dismiss">&#10005;</button>
   </div>
@@ -147,8 +149,8 @@
         <span id="user-email" style="font-size:12px;color:var(--text2);max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"></span>
         <button class="auth-link" id="signout-btn" style="font-size:12px;color:var(--text3);margin-left:4px;">Sign out</button>
       </div>
-      <button class="nav-icon-btn" id="settings-btn">&#9881; Settings</button>
-      <button class="nav-icon-btn donate-btn" id="donate-trigger">&#9829; Support Progrex</button>
+      <button class="nav-icon-btn" id="settings-btn"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 0 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 0 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 0 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 0 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg> Settings</button>
+      <button class="nav-icon-btn donate-btn" id="donate-trigger"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21l7.8-7.5 1-1.1a5.5 5.5 0 0 0 0-7.8z"/></svg> Support Progrex</button>
     </div>
   </nav>
 
@@ -193,7 +195,7 @@
           <div class="notes-sidebar-footer"><button class="btn sm" id="new-group-btn" style="width:100%;">+ New Group</button></div>
         </div>
         <div class="note-editor-area">
-          <div class="note-empty-state" id="note-empty-state"><span style="font-size:32px;">&#128221;</span><span>Select a note or create a new one</span></div>
+          <div class="note-empty-state" id="note-empty-state"><span>Select a note or create a new one</span></div>
           <div class="note-editor-wrap" id="note-editor-wrap">
             <div class="note-editor-header">
               <input class="note-title-inp" type="text" id="note-title-inp" placeholder="Title"/>
@@ -255,7 +257,7 @@
     <div class="cal-pop-panel" id="cal-pop-panel" style="background:var(--bg2);width:100%;height:100%;display:flex;flex-direction:column;overflow:hidden;">
       <button class="cal-pop-handle" id="cal-pop-handle" aria-label="Close calendar"><span></span></button>
       <div class="cal-pop-toolbar" style="display:flex;align-items:center;gap:12px;padding:14px 20px;border-bottom:0.5px solid var(--border);background:var(--bg2);flex-shrink:0;">
-        <div class="logo cal-pop-logo" style="font-size:16px;">progrex<span style="color:var(--work)">.</span></div>
+        <div class="logo cal-pop-logo" style="font-size:16px;">progrex<span style="color:var(--accent)">.</span></div>
         <div class="cal-pop-nav" style="display:flex;gap:8px;align-items:center;">
           <button class="btn" id="cal-pop-prev" aria-label="Previous">&#8249;<span class="cal-pop-btn-word"> Prev</span></button>
           <span id="cal-pop-month-lbl" style="font-size:15px;font-weight:600;color:var(--text);min-width:140px;text-align:center;"></span>
@@ -320,11 +322,11 @@
 
   <!-- BOTTOM NAV (phones) -->
   <div class="bottom-nav" role="navigation" aria-label="Pages">
-    <button class="bnav-tab active" data-page="planner"><span class="bnav-icon" aria-hidden="true">&#9638;</span>Planner</button>
-    <button class="bnav-tab" data-page="journal"><span class="bnav-icon" aria-hidden="true">&#9998;</span>Journal</button>
-    <button class="bnav-tab" data-page="notes"><span class="bnav-icon" aria-hidden="true">&#9776;</span>Notes</button>
-    <button class="bnav-tab" data-page="groups"><span class="bnav-icon" aria-hidden="true">&#9673;</span>Groups</button>
-    <button class="bnav-tab" data-action="settings"><span class="bnav-icon" aria-hidden="true">&#9881;</span>Settings</button>
+    <button class="bnav-tab active" data-page="planner"><span class="bnav-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></span>Planner</button>
+    <button class="bnav-tab" data-page="journal"><span class="bnav-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z"/><path d="M9 9h6M9 13h4"/></svg></span>Journal</button>
+    <button class="bnav-tab" data-page="notes"><span class="bnav-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></svg></span>Notes</button>
+    <button class="bnav-tab" data-page="groups"><span class="bnav-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.5 3.4-5.5 6.5-5.5s5.7 2 6.5 5.5"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14.8c1.8.7 3 2.5 3.5 5.2"/></svg></span>Groups</button>
+    <button class="bnav-tab" data-action="settings"><span class="bnav-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 0 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 0 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 0 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 0 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></span>Settings</button>
   </div>
 
 </div><!-- end app-screen -->
