@@ -1423,6 +1423,11 @@ function closeSettings(){document.getElementById('settings-panel').classList.rem
 function renderSettingsBody(){
   const el=document.getElementById('settings-body');if(!el)return;
   el.innerHTML=`
+    <div class="settings-section" id="help-section">
+      <h3>Help</h3>
+      <p>New here, or want a refresher? The tour walks you through tasks, streaks, the calendar, goals, the journal, notes and groups.</p>
+      <div class="help-row"><button class="btn primary sm" id="help-tour-btn">Show the tour</button></div>
+    </div>
     <div class="settings-section">
       <h3>Categories</h3>
       ${BUILTIN_CATS.filter(c=>c.id!=='none').map(c=>`<div class="cat-row"><div class="cat-swatch" style="background:${c.color}"></div><span class="cat-row-name">${esc(c.label)}</span><span style="font-size:11px;color:var(--text3)">Built-in</span></div>`).join('')}
@@ -1466,6 +1471,7 @@ function renderSettingsBody(){
         </div>
       </div>
     </div>`;
+  el.querySelector('#help-tour-btn').onclick=()=>{closeSettings();if(typeof startTour==='function')setTimeout(startTour,150);};
   el.querySelectorAll('[data-cdel]').forEach(b=>{b.onclick=()=>{removeCategory(b.dataset.cdel);injectCatStyles();renderSettingsBody();renderTasksWidget();};});
   el.querySelector('#scat-add').onclick=()=>{const name=el.querySelector('#scat-name').value.trim();if(!name)return;const color=el.querySelector('#scat-color').value;const cat={id:crypto.randomUUID(),label:name,color};saveCategory(cat);injectCatStyles();renderSettingsBody();renderTasksWidget();el.querySelector('#scat-name').value='';};
   el.querySelector('#export-btn').onclick=()=>{const blob=new Blob([JSON.stringify(S,null,2)],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=`progrex-backup-${todayKey}.json`;a.click();};

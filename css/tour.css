@@ -1,0 +1,19 @@
+/* tour.css — guided tour overlay */
+#tour{position:fixed;inset:0;z-index:900;}
+#tour .tour-hole{position:fixed;border-radius:var(--radius);box-shadow:0 0 0 9999px rgba(43,36,32,0.55);outline:2px solid var(--accent-soft);outline-offset:2px;transition:top .25s ease,left .25s ease,width .25s ease,height .25s ease;pointer-events:none;}
+#tour .tour-hole.none{top:50%!important;left:50%!important;width:0!important;height:0!important;outline:none;}
+#tour .tour-card{position:fixed;width:min(340px,calc(100vw - 24px));background:var(--bg2);border:1px solid var(--border);border-radius:var(--radius);box-shadow:0 18px 48px rgba(43,36,32,0.25);padding:18px 18px 14px;transition:top .25s ease,left .25s ease;outline:none;}
+#tour.centered .tour-card{top:50%!important;left:50%!important;transform:translate(-50%,-50%);width:min(380px,calc(100vw - 24px));}
+#tour .tour-count{font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--accent);margin-bottom:6px;}
+#tour h3{font-family:'Fraunces',Georgia,serif;font-size:20px;font-weight:600;color:var(--text);margin:0 0 8px;}
+#tour p{font-size:14px;line-height:1.55;color:var(--text2);margin:0 0 14px;}
+#tour p b{color:var(--text);font-weight:600;}
+#tour .tour-dots{display:flex;gap:5px;margin-bottom:14px;}
+#tour .tour-dots span{width:6px;height:6px;border-radius:50%;background:var(--bg4);transition:width .2s,background .2s;}
+#tour .tour-dots span.on{width:18px;border-radius:3px;background:var(--accent);}
+#tour .tour-btns{display:flex;align-items:center;gap:8px;}
+#tour .tour-btns [hidden]{display:none;}
+@media (prefers-reduced-motion:reduce){#tour .tour-hole,#tour .tour-card{transition:none;}}
+
+/* Settings → Help */
+.help-row{display:flex;gap:8px;flex-wrap:wrap;}

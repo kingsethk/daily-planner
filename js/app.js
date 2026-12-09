@@ -567,6 +567,7 @@ function initApp(){
   if (typeof loadGroups === 'function') loadGroups();
   if (typeof startNotifications === 'function') startNotifications();
   if (typeof loadRewards === 'function') loadRewards();
+  if (typeof maybeStartTour === 'function') maybeStartTour();
   // Bind page-level listeners once, however many times initApp runs
   if (!_eventsBound) {
     _eventsBound = true;
