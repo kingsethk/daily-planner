@@ -3,10 +3,11 @@
 -- results in the error message.
 do $$
 declare
-  u1 uuid; u2 uuid; g groups; c groups; t uuid; n int; r text := ''; ok boolean; code text;
+  u1 uuid; u2 uuid; e2 text; g groups; c groups; t uuid; n int; r text := ''; ok boolean; code text;
 begin
   select id into u1 from auth.users order by created_at limit 1;
   select id into u2 from auth.users where id <> u1 order by created_at limit 1;
+  select email into e2 from auth.users where id = u2;
   if u2 is null then raise exception 'RESULTS: need two users to test'; end if;
 
   -- as u1: create a private group and a club, add a task
@@ -71,7 +72,7 @@ begin
   r := r || ' 23c.leader-code-len=' || length(get_invite_code(g.id));
   -- invite flow: u1 makes a new group and invites u2 by email
   c := create_group('Invite test', 'group', '', '#6366f1');
-  perform invite_by_email(c.id, (select email from auth.users where id = u2));
+  perform invite_by_email(c.id, e2);
   perform invite_by_email(c.id, 'nobody-here@example.invalid');
   select count(*) into n from group_invites; r := r || ' 23d.leader-sees-invite-rows=' || n;
   begin perform set_member_role(g.id, u1, 'member'); r := r || ' 24.demote-last-leader=ALLOWED!';
