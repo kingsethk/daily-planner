@@ -24,7 +24,7 @@ begin
     update user_stats set xp = -5 where user_id = u1;
     res := res || '4.negative-xp=ALLOWED ';
   exception when others then res := res || '4.negative-xp=blocked '; end;
-  select create_group('RW test', 'group', '', '#D9663A') into gid;
+  select (create_group('RW test', 'group', '', '#D9663A')).id into gid;
   select count(*) into n from group_leaderboard(gid); res := res || '5.board-rows-own-group=' || n || ' ';
   reset role;
 
