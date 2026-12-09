@@ -211,6 +211,7 @@ function renderTasksWidget(){
       <div class="widget-header-btns"><button class="widget-collapse">${w.collapsed?'+':'&#8722;'}</button></div>
     </div>
     <div class="widget-body" style="${w.h?'overflow-y:auto;height:calc(100% - 42px);':''}">
+      ${typeof rewardsStripHTML==='function'?rewardsStripHTML():''}
       <div class="date-header"><span class="date-big">${big}</span>${sub?`<span class="date-sub">${sub}</span>`:''}</div>
       <div class="stats">
         <div class="stat"><div class="stat-num">${total}</div><div class="stat-label">tasks</div></div>

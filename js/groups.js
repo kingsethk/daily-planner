@@ -198,7 +198,10 @@ async function toggleGroupTaskDone(id) {
     was ? G.done.add(id) : G.done.delete(id);
     refreshGroupViews();
     showSyncStatus('Could not update the group task. Check your connection.');
-  } else if (G.doneBy[t.group_id]) {
+  } else {
+    if (typeof onGroupTaskDoneChange === 'function') onGroupTaskDoneChange(id, !was);
+  }
+  if (!error && G.doneBy[t.group_id]) {
     const c = G.doneBy[t.group_id]; c[id] = Math.max(0, (c[id] || 0) + (was ? -1 : 1));
   }
 }
@@ -239,6 +242,7 @@ async function loadGroupDetail(gid) {
   }
   const c = {}; (done || []).forEach(d => { c[d.task_id] = (c[d.task_id] || 0) + 1; });
   G.doneBy[gid] = c;
+  if (typeof loadLeaderboard === 'function') loadLeaderboard(gid);
   if (document.getElementById('page-groups')?.classList.contains('active') && !groupsPageBusy()) renderGroupsPage();
 }
 // Typing in a form on the groups page? Then background updates wait.
@@ -347,6 +351,7 @@ function groupDetailHTML() {
       ${taskRows || `<div class="groups-side-empty">${leader ? 'No upcoming tasks. Add one for everyone.' : 'No upcoming tasks.'}</div>`}
       <p class="g-help small">Tasks drop off once they’re over: one minute after their time, or the next day if they have no time.</p>
     </div>
+    ${typeof leaderboardCardHTML === 'function' ? leaderboardCardHTML(g) : ''}
     <div class="g-card"><h4>Members</h4>
       ${mem ? mem.map(m => `<div class="g-member"><span class="g-avatar">${esc((m.display_name || '?')[0].toUpperCase())}</span>
         <span class="g-item-main"><span class="g-item-name">${esc(m.display_name || 'member')}${m.user_id === S.userId ? ' (you)' : ''}</span></span>
