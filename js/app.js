@@ -12,11 +12,11 @@ const todayKey=dateKey(new Date());
 const esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 
 const BUILTIN_CATS=[
-  {id:'none',label:'None',color:'#6b7280'},
-  {id:'work',label:'Work',color:'#6366f1'},
-  {id:'personal',label:'Personal',color:'#10b981'},
-  {id:'health',label:'Health',color:'#f59e0b'},
-  {id:'finance',label:'Finance',color:'#ec4899'},
+  {id:'none',label:'None',color:'#8A7E75'},
+  {id:'work',label:'Work',color:'#5B7BC0'},
+  {id:'personal',label:'Personal',color:'#4F7D62'},
+  {id:'health',label:'Health',color:'#C98A2E'},
+  {id:'finance',label:'Finance',color:'#B4537A'},
 ];
 
 // ── STATE ─────────────────────────────────────────────────────────────────────
