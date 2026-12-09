@@ -13,12 +13,138 @@
 <link rel="stylesheet" href="css/groups.css"/>
 <link rel="stylesheet" href="css/notify.css"/>
 <link rel="stylesheet" href="css/theme.css"/>
+<link rel="stylesheet" href="css/landing.css"/>
 <link rel="stylesheet" href="css/mobile.css"/>
 </head>
 <body>
 
+<!-- ── HOME PAGE (shown before sign-in) ── -->
+<div id="landing" hidden>
+  <header class="lp-nav">
+    <div class="lp-wrap lp-nav-inner">
+      <a class="logo lp-logo" href="#top" aria-label="Progrex home">progrex<span>.</span></a>
+      <nav class="lp-links" aria-label="Home page sections">
+        <a href="#lp-features">Features</a>
+        <a href="#lp-how">How it works</a>
+        <a href="#lp-faq">FAQ</a>
+      </nav>
+      <div class="lp-nav-actions">
+        <button class="lp-btn lp-btn-ghost" type="button" data-auth="login">Sign in</button>
+        <button class="lp-btn lp-btn-primary lp-hide-sm" type="button" data-auth="signup">Get started</button>
+      </div>
+    </div>
+  </header>
+
+  <main id="top">
+    <section class="lp-hero lp-wrap">
+      <div class="lp-hero-copy">
+        <span class="lp-eyebrow">A free daily planner</span>
+        <h1>Plan your day.<br/>Actually get it done.</h1>
+        <p class="lp-lead">Progrex keeps your tasks, calendar, goals, notes and journal in one calm place, plus shared tasks from your groups and clubs. It syncs between your phone and computer.</p>
+        <div class="lp-cta">
+          <button class="lp-btn lp-btn-primary lp-btn-lg" type="button" data-auth="signup">Get started free</button>
+          <button class="lp-btn lp-btn-ghost lp-btn-lg" type="button" data-auth="login">I have an account</button>
+        </div>
+        <p class="lp-note">Free to use. Works in your browser, no download needed.</p>
+      </div>
+
+      <div class="lp-preview" aria-hidden="true">
+        <div class="lp-phone">
+          <div class="lp-ph-date">Wednesday, December 9</div>
+          <div class="lp-ph-title">Good morning</div>
+          <div class="lp-ph-stats">
+            <div class="lp-ph-stat"><span class="lp-ph-k">Today</span><span class="lp-ph-v">3 of 5</span><span class="lp-ph-bar"><i style="width:60%"></i></span></div>
+            <div class="lp-ph-stat"><span class="lp-ph-k">Goal</span><span class="lp-ph-v">Run a 5K</span><span class="lp-ph-bar sage"><i style="width:40%"></i></span></div>
+          </div>
+          <div class="lp-ph-task"><span class="lp-ph-check"></span><span class="lp-ph-name">Math homework<small>4:00 PM</small></span><span class="lp-ph-pill blue">School</span></div>
+          <div class="lp-ph-task done"><span class="lp-ph-check on"></span><span class="lp-ph-name">Gym<small>6:00 PM</small></span><span class="lp-ph-pill sage">Health</span></div>
+          <div class="lp-ph-task"><span class="lp-ph-check"></span><span class="lp-ph-name">Read 20 pages<small>Anytime</small></span><span class="lp-ph-pill peach">Personal</span></div>
+          <div class="lp-ph-task group"><span class="lp-ph-check"></span><span class="lp-ph-name">Club meeting<small>Robotics Club · 7:00 PM</small></span></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="lp-section lp-wrap" id="lp-features" aria-labelledby="lp-features-h">
+      <h2 id="lp-features-h">Everything for your day, in one place</h2>
+      <div class="lp-grid">
+        <article class="lp-card">
+          <span class="lp-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="M8.5 12l2.5 2.5 4.5-5"/></svg></span>
+          <h3>Tasks that fit your day</h3>
+          <p>Add times, priorities, subtasks and repeats. Anything unfinished can move itself to tomorrow.</p>
+        </article>
+        <article class="lp-card">
+          <span class="lp-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg></span>
+          <h3>A calendar you can plan in</h3>
+          <p>Month, week and day views. Tap any day to add to it, or follow your tasks in Google or Apple Calendar.</p>
+        </article>
+        <article class="lp-card">
+          <span class="lp-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/><circle cx="12" cy="12" r="0.8"/></svg></span>
+          <h3>Goals with real steps</h3>
+          <p>Give a goal a deadline, break it into steps and watch the progress bar fill.</p>
+        </article>
+        <article class="lp-card">
+          <span class="lp-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z"/><path d="M9 9h6M9 13h4"/></svg></span>
+          <h3>Notes and a journal</h3>
+          <p>Write formatted notes, sort them into folders and export to Word, PDF or Markdown. Keep a private journal for each day.</p>
+        </article>
+        <article class="lp-card">
+          <span class="lp-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.5 3.4-5.5 6.5-5.5s5.7 2 6.5 5.5"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14.8c1.8.7 3 2.5 3.5 5.2"/></svg></span>
+          <h3>Groups and clubs</h3>
+          <p>Leaders post shared tasks like meetings and deadlines. Join private groups with an invite, or find public clubs.</p>
+        </article>
+        <article class="lp-card">
+          <span class="lp-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 8 3 8H3s3-1 3-8"/><path d="M10.3 20a1.9 1.9 0 0 0 3.4 0"/></svg></span>
+          <h3>Gentle reminders</h3>
+          <p>A nudge before each task, plus a start-of-day and end-of-day check-in while Progrex is open.</p>
+        </article>
+      </div>
+      <p class="lp-soon"><strong>Coming soon:</strong> streaks, badges, levels and group leaderboards.</p>
+    </section>
+
+    <section class="lp-section lp-wrap" id="lp-how" aria-labelledby="lp-how-h">
+      <h2 id="lp-how-h">How it works</h2>
+      <ol class="lp-steps">
+        <li><span class="lp-step-n">1</span><h3>Make a free account</h3><p>All you need is an email address.</p></li>
+        <li><span class="lp-step-n">2</span><h3>Plan today</h3><p>Add your tasks and goals, or join your group or club.</p></li>
+        <li><span class="lp-step-n">3</span><h3>Check things off</h3><p>Your progress is saved to your account and shows up on every device.</p></li>
+      </ol>
+    </section>
+
+    <section class="lp-section lp-wrap lp-about" aria-labelledby="lp-about-h">
+      <div>
+        <h2 id="lp-about-h">Who makes Progrex</h2>
+        <p>Progrex is made by the Progrex team as an independent project. It's free to use and has no ads. If it helps you stay on track, you can support it with a donation.</p>
+        <a class="lp-btn lp-btn-soft" id="lp-support" href="#" target="_blank" rel="noopener">Support Progrex</a>
+      </div>
+    </section>
+
+    <section class="lp-section lp-wrap" id="lp-faq" aria-labelledby="lp-faq-h">
+      <h2 id="lp-faq-h">Questions</h2>
+      <div class="lp-faq">
+        <details><summary>Is Progrex free?</summary><p>Yes. Every feature is free. Donations help cover the cost of running it.</p></details>
+        <details><summary>Where is my data saved?</summary><p>In your Progrex account in the cloud, so it syncs between your devices. Your tasks, notes and journal are only visible to you. Group tasks are shared with the members of that group.</p></details>
+        <details><summary>Does it work on my phone?</summary><p>Yes, in any modern browser. To use it like an app, add it to your home screen: on iPhone tap Share, then Add to Home Screen.</p></details>
+        <details><summary>Do reminders work when Progrex is closed?</summary><p>Not yet. Reminders show while Progrex is open in a browser tab, even in the background.</p></details>
+      </div>
+    </section>
+
+    <section class="lp-final lp-wrap">
+      <h2>Ready to plan your day?</h2>
+      <button class="lp-btn lp-btn-primary lp-btn-lg" type="button" data-auth="signup">Get started free</button>
+    </section>
+  </main>
+
+  <footer class="lp-footer">
+    <div class="lp-wrap lp-footer-inner">
+      <span class="logo lp-logo">progrex<span>.</span></span>
+      <span>Made by the Progrex team · &copy; 2026</span>
+      <button class="auth-link" type="button" data-auth="login">Sign in</button>
+    </div>
+  </footer>
+</div>
+
 <!-- ── AUTH SCREEN ── -->
-<div id="auth-screen" style="display:flex;">
+<div id="auth-screen" style="display:none;">
 
   <!-- Left panel — branding -->
   <div class="auth-left">
@@ -36,6 +162,7 @@
   <!-- Right panel — forms -->
   <div class="auth-right">
     <div class="auth-card">
+      <button class="auth-back" id="auth-back" type="button"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>Back to home</button>
       <div class="auth-card-header">
         <div class="auth-title" id="auth-title">Welcome back</div>
         <div class="auth-subtitle" id="auth-subtitle">Sign in to your Progrex account</div>
