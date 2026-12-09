@@ -449,7 +449,7 @@ async function dbLoadWidgetLayout() {
 // ── CLEAR ALL (Settings → Danger Zone) ───────────────────────────────────────
 // Deletes every row this user owns. Returns the tables that failed.
 async function dbDeleteAllUserData(userId) {
-  const tables = ['subtasks', 'goals', 'tasks', 'notes', 'note_groups', 'journal', 'categories', 'widget_layouts', 'calendar_tokens'];
+  const tables = ['subtasks', 'goals', 'tasks', 'notes', 'note_groups', 'journal', 'categories', 'widget_layouts', 'calendar_tokens', 'user_stats'];
   const results = await Promise.all(tables.map(async t => {
     try { const { error } = await sb.from(t).delete().eq('user_id', userId); return error ? t : null; }
     catch(e) { return t; }

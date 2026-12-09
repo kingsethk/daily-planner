@@ -1,0 +1,72 @@
+/* rewards.css — streak and level cards, achievements window, group leaderboard. */
+
+/* Strip at the top of the Tasks widget */
+.rw-strip{display:grid;grid-template-columns:1fr 1fr;gap:10px;width:100%;margin:0 0 16px;padding:0;border:none;background:none;font:inherit;color:inherit;text-align:left;cursor:pointer;border-radius:18px;}
+.rw-strip:focus-visible{outline:2px solid var(--accent);outline-offset:3px;}
+.rw-card{display:flex;align-items:center;gap:12px;min-width:0;background:var(--bg3);border-radius:18px;padding:12px 14px;transition:background .15s,transform .15s;}
+.rw-strip:hover .rw-card{background:var(--bg4);}
+.rw-card-ic{flex-shrink:0;display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;border-radius:12px;background:var(--accent-bg);color:var(--accent-soft);}
+.rw-card-ic.sage{background:var(--success-bg);color:var(--success);}
+.rw-streak.at-risk .rw-card-ic{background:var(--bg2);color:var(--text3);}
+.rw-card-main{display:flex;flex-direction:column;gap:3px;min-width:0;flex:1;}
+.rw-card-big{font-family:'Fraunces',Georgia,serif;font-size:17px;font-weight:600;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.rw-card-sub{font-size:12px;color:var(--text3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.rw-bar{display:block;height:7px;border-radius:4px;background:var(--bg2);overflow:hidden;margin:2px 0 1px;}
+.rw-bar i{display:block;height:100%;background:var(--success);border-radius:4px;transition:width .4s ease;}
+.rw-bar.lg{height:10px;background:var(--bg4);}
+.rw-level{position:relative;}
+.rw-flash{position:absolute;top:8px;right:10px;display:inline-block;padding:1px 8px;border-radius:999px;background:var(--success);color:#fff;font-family:'DM Sans',system-ui,sans-serif;font-size:11px;font-weight:700;vertical-align:2px;animation:rwFlash 1.6s ease forwards;}
+@keyframes rwFlash{0%{opacity:0;transform:translateY(4px)}15%{opacity:1;transform:none}75%{opacity:1}100%{opacity:0}}
+
+/* Achievements window */
+.modal.rw-modal{width:560px;max-height:88vh;overflow-y:auto;}
+.rw-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;}
+.rw-head h3{margin:0;font-size:24px;}
+.rw-level-card{display:flex;align-items:center;gap:16px;background:var(--bg3);border-radius:20px;padding:16px 18px;margin-bottom:12px;}
+.rw-level-ring{flex-shrink:0;width:60px;height:60px;border-radius:50%;background:var(--success);color:#fff;display:flex;align-items:center;justify-content:center;font-family:'Fraunces',Georgia,serif;font-size:26px;font-weight:600;box-shadow:0 0 0 5px var(--success-bg);}
+.rw-level-info{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px;}
+.rw-level-name{font-family:'Fraunces',Georgia,serif;font-size:20px;font-weight:600;}
+.rw-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-bottom:18px;}
+.rw-stat{background:var(--bg2);border:1px solid var(--border);border-radius:16px;padding:10px 12px;display:flex;flex-direction:column;gap:2px;}
+.rw-stat-n{font-family:'Fraunces',Georgia,serif;font-size:22px;font-weight:600;}
+.rw-stat-l{font-size:12px;color:var(--text3);}
+.rw-sub{display:flex;align-items:baseline;justify-content:space-between;font-family:'Fraunces',Georgia,serif;font-size:18px;font-weight:600;margin-bottom:10px;}
+.rw-sub span{font-family:'DM Sans',system-ui,sans-serif;font-size:13px;font-weight:500;color:var(--text3);}
+.rw-badges{list-style:none;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:16px;}
+.rw-badge{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:14px;background:var(--bg3);color:var(--text3);}
+.rw-badge.on{background:var(--bg2);border:1px solid var(--border);color:var(--text);box-shadow:var(--shadow);}
+.rw-badge-ic{flex-shrink:0;width:36px;height:36px;border-radius:12px;display:flex;align-items:center;justify-content:center;background:var(--bg4);color:var(--text3);}
+.rw-badge.on .rw-badge-ic{background:var(--accent-bg);color:var(--accent);}
+.rw-badge-txt{display:flex;flex-direction:column;min-width:0;}
+.rw-badge-name{font-size:14px;font-weight:600;color:inherit;}
+.rw-badge:not(.on) .rw-badge-name{color:var(--text2);}
+.rw-badge-how{font-size:12px;color:var(--text3);line-height:1.35;}
+.rw-rules{background:var(--bg3);border-radius:16px;padding:0 16px;}
+.rw-rules summary{cursor:pointer;padding:12px 0;font-weight:600;font-size:14px;}
+.rw-rules ul{padding:0 0 14px 18px;font-size:13px;line-height:1.7;color:var(--text2);}
+.rw-note{margin-top:12px;font-size:12px;color:var(--text3);}
+
+/* Group leaderboard */
+.rw-board-note{font-size:12px;}
+.rw-board{list-style:none;display:flex;flex-direction:column;gap:6px;}
+.rw-board li{display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:14px;background:var(--bg3);}
+.rw-board li.me{background:var(--accent-bg);}
+.rw-rank{flex-shrink:0;width:28px;height:28px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-family:'Fraunces',Georgia,serif;font-weight:600;font-size:14px;background:var(--bg2);color:var(--text2);}
+.rw-rank.top{background:var(--accent);color:#fff;}
+.rw-who{flex:1;min-width:0;display:flex;flex-direction:column;}
+.rw-who-name{font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.rw-who-sub{display:inline-flex;align-items:center;gap:3px;font-size:12px;color:var(--text3);}
+.rw-who-sub svg{color:var(--accent-soft);}
+.rw-pts{font-family:'Fraunces',Georgia,serif;font-size:17px;font-weight:600;white-space:nowrap;}
+.rw-pts small{font-family:'DM Sans',system-ui,sans-serif;font-size:11px;color:var(--text3);font-weight:500;}
+
+@media (max-width:700px){
+  .rw-strip{grid-template-columns:1fr 1fr;gap:8px;}
+  .rw-card{padding:10px 11px;gap:9px;}
+  .rw-card-ic{width:32px;height:32px;}
+  .rw-card-big{font-size:15px;}
+  .modal.rw-modal{max-height:none;}
+  .rw-stats{grid-template-columns:repeat(2,minmax(0,1fr));}
+  .rw-badges{grid-template-columns:1fr;}
+}
+@media (prefers-reduced-motion:reduce){.rw-flash{animation:none;}.rw-bar i{transition:none;}}

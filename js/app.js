@@ -185,8 +185,10 @@ function setTasks(k,list){
 // Inserts or replaces ONE task on a day and saves only that task.
 function putTask(k,t,{save=true}={}){
   const list=getTasks(k).slice();const i=list.findIndex(x=>x.id===t.id);
+  const wasDone=i>=0&&!!list[i].done;
   if(i>=0)list[i]=t;else list.push(t);
   S.tasks[k]=list;
+  if(save&&wasDone!==!!t.done&&typeof onTaskDoneChange==='function')onTaskDoneChange(k,t,!!t.done);
   if(save){saveLocal();saveTaskRemote(k,t);}
 }
 
@@ -396,6 +398,8 @@ function pruneOldData(){const now=new Date();const past=dateKey(new Date(now.get
 // ── GOALS ─────────────────────────────────────────────────────────────────────
 function saveGoal(goal){
   const idx = S.goals.findIndex(g=>g.id===goal.id);
+  const wasDone = idx>=0 && !!S.goals[idx].done;
+  if (wasDone !== !!goal.done && typeof onGoalDoneChange==='function') onGoalDoneChange(goal, !!goal.done);
   if (idx>=0) S.goals[idx]=goal; else S.goals.push(goal);
   saveLocal();
   if (S.userId) dbSaveGoal(goal, S.userId);
@@ -445,6 +449,7 @@ function saveNoteGroup(group){
 function saveJournal(date, body){
   S.journal[date]=body;
   saveLocal();
+  if(typeof onJournalSaved==='function') onJournalSaved(date, body);
   if(S.userId) dbSaveJournal(date, body, S.userId);
 }
 
@@ -561,6 +566,7 @@ function initApp(){
   renderGoalsWidget();
   if (typeof loadGroups === 'function') loadGroups();
   if (typeof startNotifications === 'function') startNotifications();
+  if (typeof loadRewards === 'function') loadRewards();
   // Bind page-level listeners once, however many times initApp runs
   if (!_eventsBound) {
     _eventsBound = true;
