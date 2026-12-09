@@ -28,6 +28,8 @@ function defaultState(){
     goals:[],journal:{},journalDate:todayKey,
     editingId:null,editingGoalId:null,customCats:[],
     userId: null,
+    // Per-device notification settings (see js/notify.js)
+    notifPrefs:{enabled:false,taskReminders:true,leadMin:10,startOfDay:true,startTime:'08:00',endOfDay:true,endTime:'21:00'},
     widgets:{
       tasks:{x:0,y:0,w:520,h:null,collapsed:false},
       calendar:{x:540,y:0,w:320,h:null,collapsed:false},
@@ -41,8 +43,9 @@ let S = defaultState();
 // ── SAVE ──────────────────────────────────────────────────────────────────────
 // Saves to localStorage immediately, then syncs to Supabase
 // Tasks are stored once, compactly, under progrex_tasks (see LS in db.js);
-// everything else in one progrex_state entry. Open-dialog ids are not saved.
-const UNSAVED_STATE_KEYS = ['tasks', 'editingId', 'editingGoalId'];
+// everything else in one progrex_state entry. Open-dialog ids are not saved;
+// notification prefs have their own key (see notify.js).
+const UNSAVED_STATE_KEYS = ['tasks', 'editingId', 'editingGoalId', 'notifPrefs'];
 function saveLocal() {
   try {
     const st = {};
@@ -556,6 +559,8 @@ function initApp(){
   renderTasksWidget();
   renderCalWidget();
   renderGoalsWidget();
+  if (typeof loadGroups === 'function') loadGroups();
+  if (typeof startNotifications === 'function') startNotifications();
   // Bind page-level listeners once, however many times initApp runs
   if (!_eventsBound) {
     _eventsBound = true;
@@ -587,6 +592,8 @@ function switchPage(page){
   document.getElementById('page-'+page)?.classList.add('active');
   if(page==='notes')renderNotes();
   if(page==='journal')renderJournal();
+  if(page==='groups'&&typeof renderGroupsPage==='function')renderGroupsPage();
+  if(typeof syncBottomNav==='function')syncBottomNav(page);
 }
 
 // ── BOOT ──────────────────────────────────────────────────────────────────────
