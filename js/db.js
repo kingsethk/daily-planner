@@ -1,6 +1,20 @@
 // db.js — all Supabase database operations
 // Each function tries Supabase first, falls back to localStorage
 
+// Emailed sign-in links end in "#access_token=...". A link requested from a page
+// that already had a "#section" in its address comes back as
+// "#section#access_token=...", which the auth library can't read. Tidy it up
+// before the library looks.
+let _linkError = ''; // why an emailed link didn't work, if it didn't
+(function tidyAuthHash() {
+  try {
+    const h = window.location.hash || '';
+    const at = Math.max(h.lastIndexOf('#access_token='), h.lastIndexOf('#error='));
+    if (at > 0) history.replaceState(null, '', window.location.pathname + window.location.search + h.slice(at));
+    if (at >= 0 && h.slice(at).startsWith('#error=')) _linkError = new URLSearchParams(h.slice(at + 1)).get('error_code') || 'error';
+  } catch (e) {}
+})();
+
 // A request that never answers would leave the app stuck on a blank page, so
 // reads and sign-in checks give up after a while and the normal error handling
 // (offline copy, retry) takes over. Writes are left alone: they are queued, and

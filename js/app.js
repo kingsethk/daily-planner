@@ -634,10 +634,17 @@ async function boot(){
     await onUserSignedIn(session.user);
   } else {
     // Check for magic link in URL
-    const hash = window.location.hash;
-    if (hash.includes('access_token')) {
-      // Supabase handles this via onAuthStateChange
-      showApp(); // temporary, auth state change will fire
+    const hash = window.location.hash || '';
+    if (_signedInUserId) return; // an auth event got there first
+    if (hash.includes('access_token=') || _linkError) {
+      // By now the link should have signed the person in. It didn't, so say so
+      // and offer a new one. Never open the app without an account.
+      history.replaceState(null, '', window.location.pathname + window.location.search);
+      _recoveryMode = false;
+      openAuth('magic');
+      authError(_linkError === 'otp_expired' || !_linkError
+        ? 'That link has expired or was already used. Enter your email to get a new one.'
+        : 'That link didn\u2019t work. Enter your email to get a new one.');
     } else {
       // Try local data for offline use
       loadLocalState();
