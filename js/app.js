@@ -82,18 +82,30 @@ function onUserSignedIn(user) {
   return _signInPromise;
 }
 
+const LOAD_LIMIT_MS = 25000; // last resort: open with the saved copy after this
+function withLimit(promise, ms) {
+  let timer;
+  return Promise.race([promise, new Promise((_, fail) => { timer = setTimeout(() => fail(new Error('Loading took too long')), ms); })])
+    .finally(() => clearTimeout(timer));
+}
+function showLoadingNote(on) {
+  const el = document.getElementById('app-loading');
+  if (el) el.hidden = !on;
+}
+
 async function loadUserAndStart(user) {
+  await _pageReady;
   S.userId = user.id;
   updateUserBadge(user.email);
   // During a password-reset link the reset form must stay on screen
   if (isRecoveryMode()) showResetForm(); else showApp();
   showSyncStatus('Loading your data...');
+  showLoadingNote(true);
 
   // Load from Supabase, merge with any local data
   try {
     // Push queued offline writes first, so the data we load already has them
-    await syncPendingWrites();
-    const remote = await dbLoadAll();
+    const remote = await withLimit((async () => { await syncPendingWrites(); return dbLoadAll(); })(), LOAD_LIMIT_MS);
     // Merge: remote wins for cloud data, but keep local unsaved tasks
     if (Object.keys(remote.tasks).length > 0) S.tasks = mergeRemoteTasks(remote.tasks);
     if (remote.goals.length > 0) S.goals = remote.goals;
@@ -104,10 +116,14 @@ async function loadUserAndStart(user) {
     saveLocal();
     showSyncStatus(failedCount() ? syncStatusText() : 'Data loaded ✓');
   } catch(e) {
-    // Fallback to local data
-    loadLocalState();
+    // Fallback to the copy on this device, if it belongs to this account
+    console.warn('Loading from the cloud failed, using the saved copy:', e);
+    const saved = readLocalState();
+    if (saved && (!saved.userId || saved.userId === user.id)) loadLocalState();
+    S.userId = user.id;
     showSyncStatus('Offline — using local data');
   }
+  showLoadingNote(false);
 
   initApp();
 }
@@ -557,23 +573,25 @@ resetInactivityTimer();
 // ── PAGE INIT ─────────────────────────────────────────────────────────────────
 let _eventsBound = false;
 function initApp(){
-  pruneOldData();
-  autoMove();
-  extendSeries();
-  injectCatStyles();
-  renderTasksWidget();
-  renderCalWidget();
-  renderGoalsWidget();
-  if (typeof loadGroups === 'function') loadGroups();
-  if (typeof startNotifications === 'function') startNotifications();
-  if (typeof loadRewards === 'function') loadRewards();
-  if (typeof maybeStartTour === 'function') maybeStartTour();
+  // One part failing must not take the rest of the app down with it
+  const step = fn => { try { fn(); } catch (e) { console.error('Start-up step failed:', e); } };
   // Bind page-level listeners once, however many times initApp runs
   if (!_eventsBound) {
     _eventsBound = true;
-    setupPageNav();
-    setupGlobalEvents();
+    step(setupPageNav);
+    step(setupGlobalEvents);
   }
+  step(pruneOldData);
+  step(autoMove);
+  step(extendSeries);
+  step(injectCatStyles);
+  step(renderTasksWidget);
+  step(renderCalWidget);
+  step(renderGoalsWidget);
+  if (typeof loadGroups === 'function') step(loadGroups);
+  if (typeof startNotifications === 'function') step(startNotifications);
+  if (typeof loadRewards === 'function') step(loadRewards);
+  if (typeof maybeStartTour === 'function') step(maybeStartTour);
 }
 
 function setupGlobalEvents(){
@@ -606,7 +624,12 @@ function switchPage(page){
 // ── BOOT ──────────────────────────────────────────────────────────────────────
 async function boot(){
   setupAuthListeners();
-  const session = await getSession();
+  // Renewing an old sign-in can be slow. Show the home page meanwhile instead of
+  // a blank one; the app replaces it as soon as the sign-in is confirmed.
+  const slow = setTimeout(() => { if (!_signedInUserId && !isRecoveryMode()) showAuthScreen(); }, 3000);
+  let session = null;
+  try { session = await getSession(); } catch (e) { console.warn('Could not read the saved sign-in:', e); }
+  clearTimeout(slow);
   if (session) {
     await onUserSignedIn(session.user);
   } else {
@@ -618,7 +641,8 @@ async function boot(){
     } else {
       // Try local data for offline use
       loadLocalState();
-      showAuthScreen();
+      // Leave the sign-in form alone if the person opened it while waiting
+      if (document.getElementById('auth-screen').style.display !== 'flex') showAuthScreen();
     }
   }
 }

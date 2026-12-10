@@ -52,7 +52,7 @@ function maybeStartTour() {
   _tourCheckedFor = who;
   if (tourDone()) return;
   setTimeout(() => {
-    const app = document.getElementById('app');
+    const app = document.getElementById('app-screen');
     const busy = document.querySelector('.modal-backdrop.open, .settings-panel.open');
     if (_tour || busy || (app && getComputedStyle(app).display === 'none')) return;
     startTour();

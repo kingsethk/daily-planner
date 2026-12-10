@@ -144,3 +144,7 @@ nav{background:rgba(251,246,239,0.88);backdrop-filter:saturate(1.4) blur(10px);-
 .auth-error,.auth-success{border-radius:12px;}
 
 @media (prefers-reduced-motion:reduce){*{transition:none!important;}}
+
+/* Shown while the first load is running */
+#app-loading{padding:64px 20px;text-align:center;color:var(--text2);font-size:15px;}
+#app-loading[hidden]{display:none;}

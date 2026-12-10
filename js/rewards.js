@@ -194,6 +194,8 @@ async function loadRewards() {
   }
   R = rwMerge(local, remote) || rwSeedFromHistory();
   if (!R.seeded) R = rwMerge(R, rwSeedFromHistory());
+  // Offline with nothing saved: the history may be incomplete, so count it again next time
+  R.seeded = !!(local && local.seeded) || _rwRemote === 'ok';
   R.uid = uid || R.uid;
   rwRollWeek();
   R.best = Math.max(R.best, rwStreak(R));

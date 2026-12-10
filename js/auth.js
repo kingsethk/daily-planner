@@ -57,6 +57,13 @@ async function getSession() {
 // ── AUTH STATE LISTENER ───────────────────────────────────────────────────────
 // A password-reset link puts "type=recovery" in the URL. While in recovery the
 // reset form stays on screen even though the user technically has a session.
+// Resolves once every script on the page has loaded. A saved sign-in can be
+// confirmed before app.js and ui.js have arrived, so starting the app waits for it.
+const _pageReady = new Promise(done => {
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', done, { once: true });
+  else done();
+});
+
 let _recoveryMode = /type=recovery/.test(window.location.hash);
 function isRecoveryMode() { return _recoveryMode; }
 
@@ -74,11 +81,11 @@ function showResetForm() {
 sb.auth.onAuthStateChange((event, session) => {
   if (event === 'PASSWORD_RECOVERY') {
     _recoveryMode = true;
-    setTimeout(() => { showResetForm(); if (session) onUserSignedIn(session.user); }, 0);
+    setTimeout(() => _pageReady.then(() => { showResetForm(); if (session) return onUserSignedIn(session.user); }), 0);
   } else if (event === 'SIGNED_OUT') {
     setTimeout(showAuthScreen, 0);
   } else if (session && ['SIGNED_IN', 'INITIAL_SESSION', 'TOKEN_REFRESHED', 'USER_UPDATED'].includes(event)) {
-    setTimeout(() => onUserSignedIn(session.user), 0);
+    setTimeout(() => _pageReady.then(() => onUserSignedIn(session.user)), 0);
   }
 });
 

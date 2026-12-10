@@ -1,7 +1,20 @@
 // db.js — all Supabase database operations
 // Each function tries Supabase first, falls back to localStorage
 
-const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+// A request that never answers would leave the app stuck on a blank page, so
+// reads and sign-in checks give up after a while and the normal error handling
+// (offline copy, retry) takes over. Writes are left alone: they are queued, and
+// cutting one off could make it run twice.
+const REQUEST_TIMEOUT_MS = 10000;
+function fetchWithTimeout(url, opts) {
+  const o = opts || {};
+  const isRead = !o.method || o.method === 'GET' || /\/auth\/v1\/token\?grant_type=refresh_token/.test(String(url));
+  if (!isRead || o.signal) return fetch(url, o);
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), REQUEST_TIMEOUT_MS);
+  return fetch(url, { ...o, signal: ctl.signal }).finally(() => clearTimeout(timer));
+}
+const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { global: { fetch: fetchWithTimeout } });
 
 // ── SYNC STATUS ───────────────────────────────────────────────────────────────
 let _online = navigator.onLine;
@@ -182,10 +195,20 @@ async function syncPendingWrites() {
 }
 
 // ── USER ──────────────────────────────────────────────────────────────────────
-async function getUser() {
-  const { data } = await sb.auth.getUser();
-  return data?.user || null;
+// Calls made at the same time share one request (loading asks six times at once,
+// and the auth library would run them one after another).
+let _getUserPromise = null;
+function getUser() {
+  if (!_getUserPromise) {
+    _getUserPromise = sb.auth.getUser()
+      .then(({ data }) => data?.user || null)
+      .finally(() => { _getUserPromise = null; });
+  }
+  return _getUserPromise;
 }
+// A failed load must not look like "you have no data": throw, so the caller
+// keeps the copy saved on this device.
+function rowsOrThrow({ data, error }) { if (error) throw error; return data; }
 
 // ── LOCAL CACHE ───────────────────────────────────────────────────────────────
 // Kept small on purpose:
@@ -333,8 +356,8 @@ async function dbLoadGoals() {
   if (!_online) return LS.get('goals') || [];
   const user = await getUser();
   if (!user) return LS.get('goals') || [];
-  const { data: gData } = await sb.from('goals').select('*').eq('user_id', user.id).order('created_at');
-  const { data: stData } = await sb.from('subtasks').select('*').eq('user_id', user.id).order('created_at');
+  const gData = rowsOrThrow(await sb.from('goals').select('*').eq('user_id', user.id).order('created_at'));
+  const stData = rowsOrThrow(await sb.from('subtasks').select('*').eq('user_id', user.id).order('created_at'));
   if (!gData) return LS.get('goals') || [];
   const goals = gData.map(g => ({
     id: g.id, text: g.text, done: g.done, deadline: g.deadline,
@@ -367,8 +390,8 @@ async function dbLoadNotes() {
   if (!_online) return { notes: LS.get('notes') || [], groups: LS.get('noteGroups') || [] };
   const user = await getUser();
   if (!user) return { notes: LS.get('notes') || [], groups: LS.get('noteGroups') || [] };
-  const { data: nData } = await sb.from('notes').select('*').eq('user_id', user.id).order('updated_at', { ascending: false });
-  const { data: gData } = await sb.from('note_groups').select('*').eq('user_id', user.id).order('created_at');
+  const nData = rowsOrThrow(await sb.from('notes').select('*').eq('user_id', user.id).order('updated_at', { ascending: false }));
+  const gData = rowsOrThrow(await sb.from('note_groups').select('*').eq('user_id', user.id).order('created_at'));
   const notes = (nData || []).map(n => ({ id: n.id, title: n.title, body: n.body, groupId: n.group_id, updatedAt: n.updated_at }));
   const groups = (gData || []).map(g => ({ id: g.id, name: g.name }));
   LS.set('notes', notes);
@@ -399,7 +422,7 @@ async function dbLoadJournal() {
   if (!_online) return LS.get('journal') || {};
   const user = await getUser();
   if (!user) return LS.get('journal') || {};
-  const { data } = await sb.from('journal').select('*').eq('user_id', user.id);
+  const data = rowsOrThrow(await sb.from('journal').select('*').eq('user_id', user.id));
   const map = {};
   (data || []).forEach(j => { map[j.date] = j.body; });
   LS.set('journal', map);
@@ -416,7 +439,7 @@ async function dbLoadCategories() {
   if (!_online) return LS.get('customCats') || [];
   const user = await getUser();
   if (!user) return LS.get('customCats') || [];
-  const { data } = await sb.from('categories').select('*').eq('user_id', user.id).order('created_at');
+  const data = rowsOrThrow(await sb.from('categories').select('*').eq('user_id', user.id).order('created_at'));
   const cats = (data || []).map(c => ({ id: c.id, label: c.label, color: c.color }));
   LS.set('customCats', cats);
   return cats;
