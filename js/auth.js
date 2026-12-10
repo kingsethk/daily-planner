@@ -7,12 +7,16 @@ async function signInWithEmail(email, password) {
   return data.user;
 }
 
+// Where emailed links come back to: this page, without any "#section" (see
+// tidyAuthHash in db.js for what goes wrong otherwise).
+function emailReturnUrl() { return window.location.origin + window.location.pathname + window.location.search; }
+
 async function signUpWithEmail(email, password) {
   const { data, error } = await sb.auth.signUp({
     email,
     password,
     options: {
-      emailRedirectTo: window.location.href
+      emailRedirectTo: emailReturnUrl()
     }
   });
   if (error) throw error;
@@ -23,7 +27,7 @@ async function signInWithMagicLink(email) {
   const { error } = await sb.auth.signInWithOtp({
     email,
     options: {
-      emailRedirectTo: window.location.href,
+      emailRedirectTo: emailReturnUrl(),
       shouldCreateUser: true
     }
   });
