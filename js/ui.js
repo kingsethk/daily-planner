@@ -789,6 +789,7 @@ function renderNoteSelectBar(){
 function renderNotesList(){
   const container=document.getElementById('notes-groups-list');if(!container)return;
   renderNoteSelectBar();
+  renderNoteGroupSelect();
   let notes=[...S.notes];
   if(_noteSearch){const q=_noteSearch.toLowerCase();notes=notes.filter(n=>(n.title||'').toLowerCase().includes(q)||stripHTML(n.body||'').toLowerCase().includes(q));}
   notes.sort((a,b)=>new Date(b.updatedAt)-new Date(a.updatedAt));
@@ -852,6 +853,13 @@ function noteItemHTML(n){
   </div>`;
 }
 
+// The open note's group menu. Redrawn with the list, so new, renamed and
+// dragged-into groups show up right away.
+function renderNoteGroupSelect(){
+  const sel=document.getElementById('note-group-sel'),note=S.notes.find(n=>n.id===S.activeNoteId);if(!sel||!note)return;
+  sel.innerHTML=`<option value="">No group</option>${S.noteGroups.map(g=>`<option value="${g.id}"${note.groupId===g.id?' selected':''}>${esc(g.name)}</option>`).join('')}`;
+}
+
 function renderNoteEditor(){
   const emptyState=document.getElementById('note-empty-state'),editorWrap=document.getElementById('note-editor-wrap');if(!editorWrap)return;
   const note=S.notes.find(n=>n.id===S.activeNoteId);
@@ -861,7 +869,7 @@ function renderNoteEditor(){
   if(!content)return;
   titleInp.value=note.title||'';content.innerHTML=sanitizeNoteHTML(note.body||'');
   updateNoteCharCount(note);
-  groupSel.innerHTML=`<option value="">No group</option>${S.noteGroups.map(g=>`<option value="${g.id}"${note.groupId===g.id?' selected':''}>${esc(g.name)}</option>`).join('')}`;
+  renderNoteGroupSelect();
   groupSel.onchange=()=>{const n=S.notes.find(x=>x.id===S.activeNoteId);if(!n)return;saveNote({...n,groupId:groupSel.value||null,updatedAt:new Date().toISOString()});renderNotesList();};
   titleInp.oninput=()=>{const n=S.notes.find(x=>x.id===S.activeNoteId);if(!n)return;saveNote({...n,title:titleInp.value,updatedAt:new Date().toISOString()});clearTimeout(_noteSaveTmr);_noteSaveTmr=setTimeout(()=>renderNotesList(),400);};
   content.oninput=saveNoteContent;
@@ -1204,13 +1212,30 @@ function countWords(s){return s.trim().split(/\s+/).filter(Boolean).length;}
 function renderJournal(){
   const dateInput=document.getElementById('j-date'),ta=document.getElementById('j-text');if(!dateInput||!ta)return;
   dateInput.value=S.journalDate;ta.value=S.journal[S.journalDate]||'';updateJCount();
-  let tmr;
-  ta.oninput=()=>{if(countWords(ta.value)>JOURNAL_WORD_LIMIT)ta.value=ta.value.trim().split(/\s+/).slice(0,JOURNAL_WORD_LIMIT).join(' ');saveJournal(S.journalDate,ta.value);updateJCount();document.getElementById('j-status').textContent='Saving...';clearTimeout(tmr);tmr=setTimeout(()=>{document.getElementById('j-status').textContent='Auto-saved';},700);};
-  dateInput.onchange=()=>{S.journalDate=dateInput.value;saveLocal();ta.value=S.journal[S.journalDate]||'';updateJCount();};
+  let tmr,prev=ta.value;
+  ta.oncompositionend=()=>ta.oninput();
+  ta.oninput=e=>{if(e&&e.isComposing)return;const fit=fitJournal(prev,ta.value);if(fit.text!==ta.value){const top=ta.scrollTop;ta.value=fit.text;ta.setSelectionRange(fit.caret,fit.caret);ta.scrollTop=top;showSyncStatus('You\u2019ve reached the journal limit for this day');}if(ta.value===prev){updateJCount();return;}prev=ta.value;saveJournal(S.journalDate,ta.value);updateJCount();document.getElementById('j-status').textContent='Saving...';clearTimeout(tmr);tmr=setTimeout(()=>{document.getElementById('j-status').textContent='Auto-saved';},700);};
+  dateInput.onchange=()=>{if(!dateInput.value)return;S.journalDate=dateInput.value;saveLocal();ta.value=prev=S.journal[S.journalDate]||'';updateJCount();};
   document.getElementById('j-prev').onclick=()=>{const[y,m,d]=S.journalDate.split('-').map(Number);S.journalDate=dateKey(new Date(y,m-1,d-1));saveLocal();renderJournal();};
   document.getElementById('j-next').onclick=()=>{const[y,m,d]=S.journalDate.split('-').map(Number);S.journalDate=dateKey(new Date(y,m-1,d+1));saveLocal();renderJournal();};
 }
-function updateJCount(){const ta=document.getElementById('j-text'),c=document.getElementById('j-count');if(!ta||!c)return;const w=countWords(ta.value);c.textContent=`${w.toLocaleString()} / ${JOURNAL_WORD_LIMIT.toLocaleString()} words`;c.style.color=w>JOURNAL_WORD_LIMIT*0.9?'var(--danger)':'var(--text3)';}
+// Keeps a journal entry within its limits. Only the text just typed or pasted is
+// shortened, so what was already written (and its line breaks) is never touched.
+function journalFits(s){return s.length<=JOURNAL_CHAR_LIMIT&&countWords(s)<=JOURNAL_WORD_LIMIT;}
+function fitJournal(prev,next){
+  if(journalFits(next))return{text:next,caret:next.length};
+  // An entry that was already too long can still be edited down
+  if(next.length<=prev.length&&countWords(next)<=countWords(prev))return{text:next,caret:next.length};
+  let a=0;const max=Math.min(prev.length,next.length);
+  while(a<max&&prev[a]===next[a])a++;
+  let b=0;while(b<max-a&&prev[prev.length-1-b]===next[next.length-1-b])b++;
+  const head=next.slice(0,a),added=next.slice(a,next.length-b),tail=next.slice(next.length-b);
+  let lo=0,hi=added.length; // longest start of the new text that still fits
+  while(lo<hi){const mid=(lo+hi+1)>>1;if(journalFits(head+added.slice(0,mid)+tail))lo=mid;else hi=mid-1;}
+  if(!journalFits(head+added.slice(0,lo)+tail))return{text:prev,caret:Math.min(a,prev.length)};
+  return{text:head+added.slice(0,lo)+tail,caret:a+lo};
+}
+function updateJCount(){const ta=document.getElementById('j-text'),c=document.getElementById('j-count');if(!ta||!c)return;const w=countWords(ta.value);const full=w>=JOURNAL_WORD_LIMIT||ta.value.length>=JOURNAL_CHAR_LIMIT;c.textContent=`${w.toLocaleString()} / ${JOURNAL_WORD_LIMIT.toLocaleString()} words${full?' · limit reached':''}`;c.style.color=full||w>JOURNAL_WORD_LIMIT*0.9?'var(--danger)':'var(--text3)';}
 
 // ── CALENDAR POPOUT ───────────────────────────────────────────────────────────
 // Full calendar: a full-screen view on desktop, a slide-up sheet on phones.

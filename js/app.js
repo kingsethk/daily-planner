@@ -4,6 +4,7 @@
 const DAYS=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
 const MONTHS=['January','February','March','April','May','June','July','August','September','October','November','December'];
 const JOURNAL_WORD_LIMIT=5000;
+const JOURNAL_CHAR_LIMIT=40000; // far above 5,000 normal words; stops endless text with no spaces
 const NOTE_CHAR_LIMIT=10000;
 const GOFUNDME='https://www.gofundme.com/f/help-fund-a-college-students-dreams';
 const pad=n=>String(n).padStart(2,'0');
@@ -109,7 +110,8 @@ async function loadUserAndStart(user) {
     // Merge: remote wins for cloud data, but keep local unsaved tasks
     if (Object.keys(remote.tasks).length > 0) S.tasks = mergeRemoteTasks(remote.tasks);
     if (remote.goals.length > 0) S.goals = remote.goals;
-    if (remote.notes.length > 0) { S.notes = remote.notes; S.noteGroups = remote.noteGroups; }
+    if (remote.notes.length > 0) S.notes = remote.notes;
+    if (remote.notes.length > 0 || remote.noteGroups.length > 0) S.noteGroups = remote.noteGroups;
     if (Object.keys(remote.journal).length > 0) S.journal = remote.journal;
     if (remote.customCats.length > 0) S.customCats = remote.customCats;
     if (remote.widgetLayout) S.widgets = { ...S.widgets, ...remote.widgetLayout };
@@ -543,7 +545,8 @@ async function quietRefresh(){
     // Notes and journal only when their page isn't open, so an open editor is never replaced
     const notesOpen=document.getElementById('page-notes')?.classList.contains('active');
     const journalOpen=document.getElementById('page-journal')?.classList.contains('active');
-    if(!notesOpen&&remote.notes.length>0){S.notes=remote.notes;S.noteGroups=remote.noteGroups;}
+    if(!notesOpen&&remote.notes.length>0)S.notes=remote.notes;
+    if(!notesOpen&&(remote.notes.length>0||remote.noteGroups.length>0))S.noteGroups=remote.noteGroups;
     if(!journalOpen&&Object.keys(remote.journal).length>0)S.journal=remote.journal;
     if(remote.customCats.length>0)S.customCats=remote.customCats;
     saveLocal();
