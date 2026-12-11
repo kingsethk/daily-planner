@@ -45,7 +45,7 @@ async function signOut() {
     alert('Could not sign out: ' + (error.message || 'network error') + '. Please try again.');
     return;
   }
-  ['tasks','goals','notes','noteGroups','journal','customCats','pending','failed','rewards'].forEach(k => {
+  ['tasks','goals','notes','noteGroups','journal','customCats','pending','failed','rewards','plan'].forEach(k => {
     localStorage.removeItem('progrex_' + k);
   });
   localStorage.removeItem('progrex_state');
