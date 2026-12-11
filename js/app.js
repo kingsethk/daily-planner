@@ -594,6 +594,7 @@ function initApp(){
   if (typeof loadGroups === 'function') step(loadGroups);
   if (typeof startNotifications === 'function') step(startNotifications);
   if (typeof loadRewards === 'function') step(loadRewards);
+  if (typeof loadPlan === 'function') step(loadPlan);
   if (typeof maybeStartTour === 'function') step(maybeStartTour);
 }
 

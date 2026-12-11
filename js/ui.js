@@ -1453,6 +1453,7 @@ function renderSettingsBody(){
       <p>New here, or want a refresher? The tour walks you through tasks, streaks, the calendar, goals, the journal, notes and groups.</p>
       <div class="help-row"><button class="btn primary sm" id="help-tour-btn">Show the tour</button></div>
     </div>
+    ${typeof planSettingsHTML==='function'?planSettingsHTML():''}
     <div class="settings-section">
       <h3>Categories</h3>
       ${BUILTIN_CATS.filter(c=>c.id!=='none').map(c=>`<div class="cat-row"><div class="cat-swatch" style="background:${c.color}"></div><span class="cat-row-name">${esc(c.label)}</span><span style="font-size:11px;color:var(--text3)">Built-in</span></div>`).join('')}
@@ -1496,6 +1497,7 @@ function renderSettingsBody(){
         </div>
       </div>
     </div>`;
+  if(typeof bindPlanCard==='function')bindPlanCard();
   el.querySelector('#help-tour-btn').onclick=()=>{closeSettings();if(typeof startTour==='function')setTimeout(startTour,150);};
   el.querySelectorAll('[data-cdel]').forEach(b=>{b.onclick=()=>{removeCategory(b.dataset.cdel);injectCatStyles();renderSettingsBody();renderTasksWidget();};});
   el.querySelector('#scat-add').onclick=()=>{const name=el.querySelector('#scat-name').value.trim();if(!name)return;const color=el.querySelector('#scat-color').value;const cat={id:crypto.randomUUID(),label:name,color};saveCategory(cat);injectCatStyles();renderSettingsBody();renderTasksWidget();el.querySelector('#scat-name').value='';};

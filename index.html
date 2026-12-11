@@ -16,6 +16,7 @@
 <link rel="stylesheet" href="css/landing.css"/>
 <link rel="stylesheet" href="css/rewards.css"/>
 <link rel="stylesheet" href="css/tour.css"/>
+<link rel="stylesheet" href="css/plans.css"/>
 <link rel="stylesheet" href="css/mobile.css"/>
 </head>
 <body>
@@ -115,7 +116,8 @@
     <section class="lp-section lp-wrap lp-about" aria-labelledby="lp-about-h">
       <div>
         <h2 id="lp-about-h">Who makes Progrex</h2>
-        <p>Progrex is made by the Progrex team as an independent project. It's free to use and has no ads. If it helps you stay on track, you can support it with a donation.</p>
+        <p data-plans="off">Progrex is made by the Progrex team as an independent project. It's free to use and has no ads. If it helps you stay on track, you can support it with a donation.</p>
+        <p data-plans="on" hidden>Progrex is made by the Progrex team as an independent project. It's free to use, with a small ad tab you can close. If it helps you stay on track, Progrex Plus or a donation helps keep it running.</p>
         <a class="lp-btn lp-btn-soft" id="lp-support" href="#" target="_blank" rel="noopener">Support Progrex</a>
       </div>
     </section>
@@ -123,7 +125,9 @@
     <section class="lp-section lp-wrap" id="lp-faq" aria-labelledby="lp-faq-h">
       <h2 id="lp-faq-h">Questions</h2>
       <div class="lp-faq">
-        <details><summary>Is Progrex free?</summary><p>Yes. Every feature is free. Donations help cover the cost of running it.</p></details>
+        <details data-plans="off"><summary>Is Progrex free?</summary><p>Yes. Every feature is free. Donations help cover the cost of running it.</p></details>
+        <details data-plans="on" hidden><summary>Is Progrex free?</summary><p>Yes. Every planner feature is free, with a small ad tab you can close. Progrex Plus is $5 a month and removes the ad tab.</p></details>
+        <details data-plans="on" hidden><summary>How do I cancel Plus?</summary><p>Open Settings, find Your plan, and choose Manage or cancel. You keep Plus until the end of the month you paid for.</p></details>
         <details><summary>Where is my data saved?</summary><p>In your Progrex account in the cloud, so it syncs between your devices. Your tasks, notes and journal are only visible to you. Group tasks are shared with the members of that group.</p></details>
         <details><summary>Does it work on my phone?</summary><p>Yes, in any modern browser. To use it like an app, add it to your home screen: on iPhone tap Share, then Add to Home Screen.</p></details>
         <details><summary>Do reminders work when Progrex is closed?</summary><p>Not yet. Reminders show while Progrex is open in a browser tab, even in the background.</p></details>
@@ -472,5 +476,6 @@
 <script src="js/notify.js"></script>
 <script src="js/rewards.js"></script>
 <script src="js/tour.js"></script>
+<script src="js/plans.js"></script>
 </body>
 </html>
