@@ -7,6 +7,6 @@
     "stripe": "^23.3.0"
   },
   "scripts": {
-    "test": "node tests/ical.test.js && node tests/billing.test.js"
+    "test": "node tests/ical.test.js && node tests/billing.test.js && node tests/imports.test.js"
   }
 }

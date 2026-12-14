@@ -1461,8 +1461,9 @@ function renderSettingsBody(){
       <div class="new-cat-form"><input type="text" id="scat-name" placeholder="Category name..."/><input type="color" class="color-pick" id="scat-color" value="#8b5cf6"/><button class="btn primary sm" id="scat-add">+ Add</button></div>
     </div>
     ${typeof notifSettingsHTML==='function'?notifSettingsHTML():''}
+    ${typeof importsSettingsHTML==='function'?importsSettingsHTML():''}
     <div class="settings-section">
-      <h3>Calendar Feed (iCal)</h3>
+      <h3>Show Progrex in your calendar</h3>
       <p>Show your Progrex tasks in Google Calendar, Apple Calendar or Outlook. Generate a private link, then add it to your calendar app as a subscription. Keep the link secret: anyone who has it can see your tasks.</p>
       <div id="cal-feed-section">
         <button class="btn" id="gen-cal-token-btn">Generate Calendar Link</button>
@@ -1499,6 +1500,7 @@ function renderSettingsBody(){
       <p class="settings-legal"><a href="privacy.html" target="_blank" rel="noopener">Privacy policy</a> · <a href="terms.html" target="_blank" rel="noopener">Terms of service</a></p>
     </div>`;
   if(typeof bindPlanCard==='function')bindPlanCard();
+  if(typeof bindImports==='function')bindImports();
   el.querySelector('#help-tour-btn').onclick=()=>{closeSettings();if(typeof startTour==='function')setTimeout(startTour,150);};
   el.querySelectorAll('[data-cdel]').forEach(b=>{b.onclick=()=>{removeCategory(b.dataset.cdel);injectCatStyles();renderSettingsBody();renderTasksWidget();};});
   el.querySelector('#scat-add').onclick=()=>{const name=el.querySelector('#scat-name').value.trim();if(!name)return;const color=el.querySelector('#scat-color').value;const cat={id:crypto.randomUUID(),label:name,color};saveCategory(cat);injectCatStyles();renderSettingsBody();renderTasksWidget();el.querySelector('#scat-name').value='';};
