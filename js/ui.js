@@ -1496,6 +1496,7 @@ function renderSettingsBody(){
           <button class="btn danger sm" id="clear-all-btn">Clear All Data</button>
         </div>
       </div>
+      <p class="settings-legal"><a href="privacy.html" target="_blank" rel="noopener">Privacy policy</a> · <a href="terms.html" target="_blank" rel="noopener">Terms of service</a></p>
     </div>`;
   if(typeof bindPlanCard==='function')bindPlanCard();
   el.querySelector('#help-tour-btn').onclick=()=>{closeSettings();if(typeof startTour==='function')setTimeout(startTour,150);};

@@ -95,7 +95,7 @@ function openPlusWindow() {
     <div class="plus-head"><h3 id="plus-h">Progrex Plus</h3><button type="button" class="ad-close" id="plus-close" aria-label="Close">&#10005;</button></div>
     <p class="plus-price"><b>${PLUS_PRICE}</b> a month</p>
     <ul class="plus-list">${PLUS_FEATURES.map(f => `<li>${esc(f)}</li>`).join('')}</ul>
-    <p class="plus-note">Every planner feature stays free either way. Renews each month until you cancel, which you can do any time in Settings. You pay on Stripe’s secure page.</p>
+    <p class="plus-note">Every planner feature stays free either way. Renews each month until you cancel, which you can do any time in Settings. You pay on Stripe’s secure page. See the <a href="terms.html" target="_blank" rel="noopener">terms</a>.</p>
     <div class="plus-err" id="plus-err" role="alert"></div>
     <button type="button" class="btn primary" id="plus-go">Continue to payment</button>
   </div>`;
