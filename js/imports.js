@@ -54,10 +54,66 @@ async function autoSyncImports() {
   const stale = _imports.some(i => !i.last_synced || Date.now() - Date.parse(i.last_synced) > IMPORT_SYNC_EVERY_MS);
   if (!stale || _importBusy) return;
   _importBusy = true;
-  try { await importsApi({ action: 'sync' }); await afterImportChange(); await loadImports(); refreshImportsCard(); }
+  try { const r = await importsApi({ action: 'sync' }); await afterImportChange(); await loadImports(); refreshImportsCard(); tellAboutSync(r.results); }
   catch (e) {} finally { _importBusy = false; }
 }
 function startImports() { setTimeout(autoSyncImports, 4000); }
+
+// ── Telling people about the tasks an import made ────────────────────────────
+// A popup when a calendar is first added; a small message for later syncs.
+function closeImportPopup() { document.getElementById('imp-modal')?.remove(); }
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && document.getElementById('imp-modal')) closeImportPopup(); });
+
+const countTasks = n => `${n} new task${n === 1 ? '' : 's'}`;
+function sampleWhen(t) {
+  const d = new Date(t.date + 'T00:00:00');
+  const day = d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+  if (!t.time) return day;
+  const [h, m] = t.time.split(':').map(Number);
+  return day + ', ' + new Date(2000, 0, 1, h, m).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+}
+function showDay(date) {
+  const d = new Date(date + 'T00:00:00');
+  closeSettings(); switchPage('planner');
+  S.calYear = d.getFullYear(); S.calMonth = d.getMonth(); S.selectedKey = dateKey(d);
+  renderTasksWidget(); renderCalWidget();
+}
+
+// sets: [{ name, added, sample: [{title,date,time}] }]
+function openImportPopup(sets) {
+  closeImportPopup();
+  const total = sets.reduce((n, s) => n + s.added, 0);
+  const sample = sets.flatMap(s => s.sample || []).sort((a, b) => (a.date + (a.time || '')).localeCompare(b.date + (b.time || ''))).slice(0, 4);
+  const names = sets.map(s => s.name).join(' and ');
+  const el = document.createElement('div');
+  el.className = 'modal-backdrop open'; el.id = 'imp-modal';
+  el.innerHTML = `<div class="modal imp-modal" role="dialog" aria-modal="true" aria-labelledby="imp-h">
+    <h3 id="imp-h">${countTasks(total)} from ${esc(names)}</h3>
+    <p>Progrex turns each event in this calendar into a task on its date, and adds new ones as they appear.</p>
+    <ul class="imp-list">${sample.map(t => `<li><span class="imp-list-t">${esc(t.title)}</span><span class="imp-list-d">${esc(sampleWhen(t))}</span></li>`).join('')}</ul>
+    ${total > sample.length ? `<p class="imp-more">and ${total - sample.length} more</p>` : ''}
+    <p class="imp-note">Don’t want them? Remove the calendar in Settings and its unfinished tasks go too.</p>
+    <div class="modal-actions"><button type="button" class="btn primary" id="imp-see">See the first one</button><button type="button" class="btn" id="imp-ok">Got it</button></div>
+  </div>`;
+  document.body.appendChild(el);
+  el.onclick = e => { if (e.target === el) closeImportPopup(); };
+  el.querySelector('#imp-ok').onclick = closeImportPopup;
+  const see = el.querySelector('#imp-see');
+  if (sample.length) see.onclick = () => { closeImportPopup(); showDay(sample[0].date); }; else see.remove();
+  (sample.length ? see : el.querySelector('#imp-ok')).focus();
+}
+
+function tellAboutSync(results) {
+  const sets = (results || []).filter(r => r && r.added > 0);
+  if (!sets.length || typeof showNotifToast !== 'function') return;
+  const total = sets.reduce((n, s) => n + s.added, 0);
+  const first = sets[0].sample && sets[0].sample[0];
+  showNotifToast({
+    title: `${countTasks(total)} from ${sets.map(s => s.name).join(' and ')}`,
+    body: first ? first.title + (total > 1 ? ` and ${total - 1} more` : '') : '',
+    open: () => openImportPopup(sets),
+  });
+}
 
 function timeAgo(iso) {
   if (!iso) return 'not yet';
@@ -77,7 +133,7 @@ function importsCardInner() {
       <button class="cat-row-del" data-imp-del="${esc(i.id)}" aria-label="Remove ${esc(i.name)}">&#10005;</button>
     </div>`).join('');
   return `<h3>Bring calendars into Progrex</h3>
-    <p>Add Canvas assignments, Google, Outlook or Apple calendars. Each event shows up as a task on its date and updates every few hours.</p>
+    <p>Add Canvas assignments, Google, Outlook or Apple calendars. Each event is added to your tasks on its date and updates every few hours.</p>
     ${list}
     <div class="imp-form">
       <input class="inp" id="imp-name" maxlength="40" placeholder="Name, e.g. Canvas" aria-label="Calendar name"/>
@@ -107,12 +163,13 @@ function bindImports() {
       await afterImportChange(); await loadImports(); refreshImportsCard();
       const n = r.result && r.result.events;
       msg(r.result && r.result.error ? r.result.error : `Added ${n} event${n === 1 ? '' : 's'} as tasks.`);
+      if (r.result && r.result.added > 0) openImportPopup([r.result]);
     } catch (e) { msg(e.message); add.disabled = false; add.textContent = 'Add calendar'; }
   };
   sec.querySelectorAll('[data-imp-sync]').forEach(b => b.onclick = async () => {
     b.disabled = true; b.textContent = 'Syncing…';
     try { const r = await importsApi({ action: 'sync', id: b.dataset.impSync }); await afterImportChange(); await loadImports(); refreshImportsCard();
-      const x = r.results && r.results[0]; msg(x && x.error ? x.error : `Up to date: ${x ? x.events : 0} events.`); }
+      const x = r.results && r.results[0]; msg(x && x.error ? x.error : `Up to date: ${x ? x.events : 0} events.`); tellAboutSync(r.results); }
     catch (e) { msg(e.message); b.disabled = false; b.textContent = 'Sync'; }
   });
   sec.querySelectorAll('[data-imp-del]').forEach(b => b.onclick = async () => {

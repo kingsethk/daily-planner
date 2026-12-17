@@ -161,3 +161,11 @@ nav{background:rgba(251,246,239,0.88);backdrop-filter:saturate(1.4) blur(10px);-
 .imp-help{margin-top:10px;font-size:12px;color:var(--text2);}
 .imp-help summary{cursor:pointer;color:var(--accent);font-weight:600;padding:4px 0;}
 .imp-help p{margin:8px 0 0;}
+#imp-modal{z-index:700;}
+.modal.imp-modal p{font-size:14px;color:var(--text2);line-height:1.5;margin:0;}
+.imp-list{list-style:none;margin:14px 0 0;padding:0;}
+.imp-list li{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-top:1px solid var(--border);font-size:14px;}
+.imp-list-t{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text);font-weight:600;}
+.imp-list-d{flex-shrink:0;color:var(--text3);font-size:13px;}
+.modal.imp-modal .imp-more{font-size:13px;color:var(--text3);}
+.modal.imp-modal .imp-note{margin-top:14px;font-size:13px;color:var(--text3);}
