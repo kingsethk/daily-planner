@@ -155,11 +155,14 @@ const _pendingToastTimers = [];
 function showNotifToast(msg) {
   if (typeof document === 'undefined' || !document.body) return;
   const host = notifToastHost();
+  // Messages with the same key replace each other instead of piling up
+  if (msg.key) [...host.children].filter(c => c.dataset.key === msg.key).forEach(c => c.remove());
   const el = document.createElement('div');
   el.className = 'notif-toast';
+  if (msg.key) el.dataset.key = msg.key;
   el.setAttribute('role', 'status');
   el.innerHTML = `<div class="notif-toast-text"><div class="notif-toast-title">${esc(msg.title)}</div><div class="notif-toast-body">${esc(msg.body || '')}</div></div>
-    ${msg.open ? '<button class="notif-toast-open" type="button">Open</button>' : ''}
+    ${msg.open ? '<button class="notif-toast-open" type="button">' + esc(msg.openLabel || 'Open') + '</button>' : ''}
     <button class="notif-toast-close" type="button" aria-label="Dismiss">&#10005;</button>`;
   const close = () => { if (el.parentNode) el.parentNode.removeChild(el); };
   const openBtn = el.querySelector('.notif-toast-open');

@@ -1,5 +1,5 @@
 /* ── NOTIFICATIONS: in-app toasts + settings section ── */
-.notif-toasts{position:fixed;right:20px;bottom:20px;z-index:900;display:flex;flex-direction:column;gap:8px;max-width:min(360px,calc(100vw - 32px));pointer-events:none;}
+.notif-toasts{position:fixed;right:20px;bottom:68px;z-index:900;display:flex;flex-direction:column;gap:8px;max-width:min(360px,calc(100vw - 32px));pointer-events:none;}
 .notif-toast{display:flex;align-items:flex-start;gap:10px;background:var(--bg2);border:0.5px solid var(--border2);border-left:3px solid var(--accent);border-radius:12px;box-shadow:var(--shadow-lg);padding:12px 12px 12px 14px;pointer-events:auto;animation:notif-in .2s ease-out;}
 @keyframes notif-in{from{opacity:0;transform:translateY(8px)}}
 .notif-toast-text{flex:1;min-width:0;}
@@ -20,6 +20,6 @@
 .notif-settings .nf-note{margin-top:10px;margin-bottom:0;}
 
 @media (max-width:700px){
-  .notif-toasts{right:12px;left:12px;max-width:none;bottom:calc(72px + env(safe-area-inset-bottom));}
+  .notif-toasts{right:12px;left:12px;max-width:none;bottom:calc(132px + env(safe-area-inset-bottom));}
 }
 @media (prefers-reduced-motion:reduce){.notif-toast{animation:none;}}

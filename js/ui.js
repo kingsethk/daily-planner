@@ -298,6 +298,17 @@ function bindComposer(el,wasOpen){
   bindSubsEditor(el.querySelector('#add-subs'),el.querySelector('#add-sub-inp'),()=>_add.subtasks,l=>{_add.subtasks=l;});
 }
 
+// Says which task was made and where it went, since the open form covers the list
+function tellTaskAdded(t){
+  if(!t||typeof showNotifToast!=='function')return;
+  const k=Object.keys(S.tasks).find(d=>getTasks(d).some(x=>x.id===t.id))||S.selectedKey;
+  const day=k===todayKey?'today':k===addDays(todayKey,1)?'tomorrow':fmtKey(k).big;
+  const rep=repeatText(t);
+  showNotifToast({key:'task-added',title:`Task added for ${day}`,
+    body:t.text+(t.time?` at ${fmtTime12(t.time)}`:'')+(rep?` · ${rep}`:''),
+    openLabel:'View',open:()=>{document.getElementById('add-dropdown')?.classList.remove('open');openTaskModal(k,t.id);}});
+}
+
 function doAdd(){
   const title=document.getElementById('add-text');const text=title?.value.trim();
   if(!text){title?.focus();title?.classList.add('shake');setTimeout(()=>title?.classList.remove('shake'),400);return;}
@@ -305,7 +316,7 @@ function doAdd(){
   const subtasks=subsEl?readSubs(subsEl):_add.subtasks;
   const pending=document.getElementById('add-sub-inp')?.value.trim();
   if(pending)subtasks.push({id:crypto.randomUUID(),text:pending,done:false});
-  addTask(S.selectedKey,{
+  const made=addTask(S.selectedKey,{
     text,time:document.getElementById('add-time')?.value||null,cat:_add.cat||'none',priority:_add.priority,
     description:(document.getElementById('add-desc')?.value||'').trim(),subtasks,
     autoMove:!!document.getElementById('add-automove')?.checked,
@@ -316,6 +327,7 @@ function doAdd(){
   // Stay in the composer for fast entry of several tasks
   const box=document.getElementById('add-dropdown');if(box){box.classList.add('open');document.getElementById('add-text')?.focus();}
   showSyncStatus('Task added');
+  tellTaskAdded(made);
 }
 
 function setupTaskSearch(el,wasOpen){
@@ -1321,7 +1333,7 @@ function submitCalPopAdd(){
   const inp=document.getElementById('cal-pop-add-inp');
   const text=(inp?.value||'').trim();
   if(!text||!_calPopAddKey)return;
-  addTask(_calPopAddKey,text,_calPopAddTime,'none',[],false);
+  tellTaskAdded(addTask(_calPopAddKey,text,_calPopAddTime,'none',[],false));
   inp.value='';
   // Show where it went: the day's list, not a crowded month cell
   if(_calPopView==='month'){selectCalPopDay(_calPopAddKey);_calPopView='day';}

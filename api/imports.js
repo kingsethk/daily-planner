@@ -27,8 +27,8 @@ async function readJson(req) {
   for await (const c of req) { n += c.length; if (n > 20000) return {}; chunks.push(Buffer.from(c)); }
   try { return JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}'); } catch (e) { return {}; }
 }
-function dayIn(tz, offsetDays) {
-  const d = new Date(Date.now() + offsetDays * 86400000);
+function dayIn(tz, offsetDays, from = Date.now()) {
+  const d = new Date(from + offsetDays * 86400000);
   const p = new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
   return p; // YYYY-MM-DD
 }
@@ -63,12 +63,16 @@ async function syncOne(db, userId, imp, tz) {
   }
 
   const old = imp.items && typeof imp.items === 'object' ? imp.items : {};
-  const items = {}, upserts = [], seen = new Set();
+  const items = {}, upserts = [], added = [], seen = new Set();
+  // New repeats keep sliding into the far end of the window every day. Those aren't
+  // news, so only dates the last sync could already see count as "added".
+  const lastSeen = imp.last_synced ? dayIn(tz, FUTURE_DAYS, Date.parse(imp.last_synced)) : to;
   for (const e of events) {
     if (seen.has(e.key)) continue; seen.add(e.key);
     const id = taskId(imp.id, e.key), h = hashOf(e);
     items[e.key] = { t: id, d: e.date, h };
     if (old[e.key] && old[e.key].h === h) continue; // unchanged: leave any edits alone
+    if (!old[e.key] && e.date <= lastSeen) added.push({ title: e.title.slice(0, 120), date: e.date, time: e.time });
     upserts.push({ id, user_id: userId, date: e.date, text: e.title, time: e.time, description: e.description, cat: imp.cat_id || 'none', updated_at: new Date().toISOString() });
   }
   // Gone from the calendar: remove from Progrex, unless it was already done.
@@ -80,7 +84,9 @@ async function syncOne(db, userId, imp, tz) {
   }
   if (gone.length) await db.from('tasks').delete().in('id', gone).eq('user_id', userId).eq('done', false);
   await db.from('calendar_imports').update({ items, last_error: null, last_synced: new Date().toISOString() }).eq('id', imp.id).eq('user_id', userId);
-  return { id: imp.id, events: events.length, changed: upserts.length, removed: gone.length };
+  // Soonest first, with yesterday's leftovers last, so the popup shows what's coming up
+  const coming = added.filter(a => a.date >= today).concat(added.filter(a => a.date < today));
+  return { id: imp.id, name: imp.name, events: events.length, changed: upserts.length, removed: gone.length, added: added.length, sample: coming.slice(0, 4) };
 }
 
 module.exports = async function handler(req, res) {
