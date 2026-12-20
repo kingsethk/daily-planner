@@ -1,0 +1,52 @@
+/* admin.css: the owner dashboard (admin.html) */
+body{background:var(--bg);}
+.ad-top{display:flex;align-items:center;gap:14px;max-width:1080px;margin:0 auto;padding:20px 24px;}
+.ad-top .logo{font-family:'Fraunces',Georgia,serif;font-size:24px;font-weight:600;color:var(--text);text-decoration:none;margin-right:auto;}
+.ad-top .logo span{color:var(--accent-soft);}
+.ad-updated{font-size:13px;color:var(--text3);}
+.ad{max-width:1080px;margin:0 auto 64px;padding:0 24px;color:var(--text);}
+.ad h1{font:600 clamp(28px,4vw,38px)/1.15 'Fraunces',Georgia,serif;margin:0 0 18px;}
+.ad h2{font:600 19px/1.3 'Fraunces',Georgia,serif;margin:0 0 4px;}
+.ad-msg{color:var(--text2);font-size:15px;line-height:1.6;}
+.ad-msg code{background:var(--bg3);padding:2px 6px;border-radius:6px;font-size:13px;}
+.ad-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:16px;}
+.ad-tile{background:var(--bg2);border:1px solid var(--border);border-radius:var(--radius);padding:16px 18px;}
+.ad-tile .n{font:600 34px/1.1 'Fraunces',Georgia,serif;color:var(--text);font-variant-numeric:tabular-nums;}
+.ad-tile .l{font-size:13px;color:var(--text2);margin-top:4px;}
+.ad-tile .s{font-size:12px;color:var(--text3);margin-top:2px;}
+.ad-tile.live .l::before{content:'';display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--success);margin-right:6px;vertical-align:1px;}
+.ad-card{background:var(--bg2);border:1px solid var(--border);border-radius:var(--radius);padding:18px 20px;margin-bottom:16px;}
+.ad-sub{font-size:13px;color:var(--text3);margin:0 0 14px;}
+/* sign-ups chart */
+.ad-chart{position:relative;display:grid;grid-template-columns:repeat(30,1fr);gap:2px;align-items:end;height:160px;border-bottom:1px solid var(--border2);}
+.ad-bar{position:relative;height:100%;display:flex;align-items:flex-end;cursor:default;}
+.ad-bar i{display:block;width:100%;background:var(--accent);border-radius:4px 4px 0 0;min-height:0;}
+.ad-bar.zero i{height:0 !important;}
+.ad-bar:hover i,.ad-bar:focus i{background:var(--accent-hover);}
+.ad-bar:hover,.ad-bar:focus{background:var(--bg3);outline:none;border-radius:4px 4px 0 0;}
+.ad-axis{display:flex;justify-content:space-between;font-size:12px;color:var(--text3);margin-top:6px;}
+.ad-tip{position:absolute;bottom:calc(100% + 6px);left:50%;transform:translateX(-50%);background:var(--text);color:var(--bg2);font-size:12px;white-space:nowrap;padding:5px 8px;border-radius:6px;pointer-events:none;opacity:0;transition:opacity .1s;z-index:2;}
+.ad-bar:hover .ad-tip,.ad-bar:focus .ad-tip{opacity:1;}
+.ad-bar:first-child .ad-tip,.ad-bar:nth-child(2) .ad-tip{left:0;transform:none;}
+.ad-bar:last-child .ad-tip,.ad-bar:nth-last-child(2) .ad-tip{left:auto;right:0;transform:none;}
+.ad-peak{position:absolute;top:-2px;right:0;font-size:12px;color:var(--text3);}
+details.ad-table{margin-top:10px;font-size:13px;color:var(--text2);}
+details.ad-table summary{cursor:pointer;color:var(--accent);font-weight:600;}
+details.ad-table table{margin-top:8px;}
+/* totals */
+.ad-totals{display:flex;flex-wrap:wrap;gap:8px 22px;font-size:14px;color:var(--text2);}
+.ad-totals b{color:var(--text);font-variant-numeric:tabular-nums;}
+/* accounts */
+.ad-head{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px;}
+.ad-head .inp{margin-left:auto;max-width:260px;}
+.ad-scroll{overflow-x:auto;}
+.ad table{width:100%;border-collapse:collapse;font-size:14px;}
+.ad th{text-align:left;font-size:12px;font-weight:600;color:var(--text3);padding:6px 10px;border-bottom:1px solid var(--border);white-space:nowrap;}
+.ad td{padding:9px 10px;border-bottom:1px solid var(--border);color:var(--text2);white-space:nowrap;font-variant-numeric:tabular-nums;}
+.ad td.em{color:var(--text);font-weight:600;max-width:280px;overflow:hidden;text-overflow:ellipsis;}
+.ad td.num,.ad th.num{text-align:right;}
+.ad-dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;background:var(--success);vertical-align:1px;}
+.ad-tag{font-size:11px;font-weight:600;color:var(--text3);background:var(--bg3);border-radius:999px;padding:2px 8px;margin-left:6px;}
+.ad-more{margin-top:10px;}
+@media (max-width:600px){.ad-top,.ad{padding-left:14px;padding-right:14px;}.ad-tile .n{font-size:28px;}.ad-head .inp{margin-left:0;max-width:none;width:100%;}}
+.ad-more[hidden]{display:none;}

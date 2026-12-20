@@ -596,6 +596,7 @@ function initApp(){
   if (typeof loadRewards === 'function') step(loadRewards);
   if (typeof loadPlan === 'function') step(loadPlan);
   if (typeof startImports === 'function') step(startImports);
+  if (typeof startActivity === 'function') step(startActivity);
   if (typeof maybeStartTour === 'function') step(maybeStartTour);
 }
 
