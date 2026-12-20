@@ -17,6 +17,7 @@
 .notif-settings .nf-line{display:flex;align-items:center;justify-content:space-between;gap:10px;}
 .notif-settings .nf-line .tm-switch{margin-top:0;}
 .notif-settings .nf-opts .btn{align-self:flex-start;}
+.notif-settings .nf-hint{font-size:12px;color:var(--text3);margin:-4px 0 10px;}
 .notif-settings .nf-note{margin-top:10px;margin-bottom:0;}
 
 @media (max-width:700px){

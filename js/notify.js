@@ -1,9 +1,10 @@
 // notify.js — reminders while Progrex is open (no server push).
-// Three kinds: a task reminder, start of the day, end of the day.
+// Four kinds: a task reminder, start of the day, end of the day, and an
+// evening heads-up about what's due tomorrow.
 // Visible tab → in-app toast only. Hidden tab → system notification (if the
 // browser allows it) plus a toast waiting for when the user comes back.
 
-const NOTIF_DEFAULTS = { enabled: false, taskReminders: true, leadMin: 10, startOfDay: true, startTime: '08:00', endOfDay: true, endTime: '21:00' };
+const NOTIF_DEFAULTS = { enabled: false, taskReminders: true, leadMin: 10, startOfDay: true, startTime: '08:00', endOfDay: true, endTime: '21:00', dueTomorrow: true, dueTime: '19:00' };
 const NOTIF_STALE_MS = 5 * 60 * 1000;   // don't fire things more than 5 min late
 const NOTIF_CHECK_MS = 20 * 1000;
 const NOTIF_FIRED_KEY = 'progrex_notified';
@@ -79,6 +80,23 @@ function endOfDayMessage(list) {
   return { title: 'End of day', body: `${plural(open, 'task')} still open today. You can move ${open === 1 ? 'it' : 'them'} to tomorrow.` };
 }
 
+// Tomorrow's open tasks, timed ones in order first. Assignments due at 11:59 PM
+// need a warning the evening before, not ten minutes before.
+function dueTomorrowMessage(k) {
+  const tk = addDays(k, 1);
+  const open = notifTodayTasks(tk).all.filter(t => !t.done)
+    .sort((a, b) => (a.time ? 0 : 1) - (b.time ? 0 : 1) || String(a.time || '').localeCompare(String(b.time || '')));
+  if (!open.length) return null;
+  const named = open.slice(0, 2).map(t => t.text + (t.time ? ` at ${fmtTime12(t.time)}` : ''));
+  const more = open.length - named.length;
+  return {
+    title: open.length === 1 ? 'Due tomorrow' : `${open.length} things due tomorrow`,
+    body: named.join(', ') + (more ? ` and ${more} more` : ''),
+    tag: 'progrex-due',
+    open: () => { if (typeof showDay === 'function') showDay(tk); },
+  };
+}
+
 // Builds every notification that could be due today: [{key, target, make()}]
 function notifCandidates(now, k) {
   const p = notifPrefs(), out = [];
@@ -106,6 +124,10 @@ function notifCandidates(now, k) {
   if (p.endOfDay) {
     const target = notifAt(now, p.endTime, 0);
     if (target) out.push({ key: 'eod:' + p.endTime, target, make: () => { const m = endOfDayMessage(notifTodayTasks(k).all); return m && { ...m, tag: 'progrex-eod' }; } });
+  }
+  if (p.dueTomorrow) {
+    const target = notifAt(now, p.dueTime, 0);
+    if (target) out.push({ key: 'due:' + p.dueTime, target, make: () => dueTomorrowMessage(k) });
   }
   return out;
 }
@@ -221,6 +243,11 @@ function notifSettingsHTML() {
           <label class="tm-switch"><input type="checkbox" id="nf-eod"${p.endOfDay ? ' checked' : ''}/><span class="tm-switch-track" aria-hidden="true"></span><span>End of day</span></label>
           <input class="inp sm" type="time" id="nf-eod-time" value="${esc(p.endTime)}" aria-label="End of day time"/>
         </div>
+        <div class="nf-line">
+          <label class="tm-switch"><input type="checkbox" id="nf-due"${p.dueTomorrow ? ' checked' : ''}/><span class="tm-switch-track" aria-hidden="true"></span><span>What’s due tomorrow</span></label>
+          <input class="inp sm" type="time" id="nf-due-time" value="${esc(p.dueTime)}" aria-label="Time for what's due tomorrow"/>
+        </div>
+        <p class="nf-hint">An evening heads-up, so homework due at 11:59 PM doesn’t sneak up on you.</p>
         <button class="btn sm" id="nf-test" type="button">Send a test notification</button>
       </fieldset>
       <p class="nf-note">Notifications only arrive while Progrex is open in a tab. On iPhone, add Progrex to your Home Screen first.</p>
@@ -244,8 +271,10 @@ function bindNotifSettings(el) {
   q('#nf-lead').onchange = e => { p.leadMin = Number(e.target.value); save(); };
   q('#nf-sod').onchange = e => { p.startOfDay = e.target.checked; save(); };
   q('#nf-eod').onchange = e => { p.endOfDay = e.target.checked; save(); };
+  q('#nf-due').onchange = e => { p.dueTomorrow = e.target.checked; save(); };
   const timeIn = (sel, field) => { q(sel).onchange = e => { if (/^\d{2}:\d{2}$/.test(e.target.value)) { p[field] = e.target.value; save(); } }; };
   timeIn('#nf-sod-time', 'startTime');
   timeIn('#nf-eod-time', 'endTime');
+  timeIn('#nf-due-time', 'dueTime');
   q('#nf-test').onclick = () => deliverNotif({ title: 'Progrex', body: 'Notifications are working.', tag: 'progrex-test' }, { forceSystem: true });
 }
